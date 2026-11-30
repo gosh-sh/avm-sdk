@@ -19,6 +19,7 @@ With the verified immutable bundle installed and Rust 1.99.1 plus its wasm32 tar
 
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
+export RUSTUP_TOOLCHAIN=1.99.1
 bash scripts/check-sdk067.sh /absolute/path/to/verified/sdk NEW_OUTPUT_DIRECTORY
 ```
 
@@ -26,6 +27,22 @@ The script prepares a disposable consumer against the selected SDK, builds all t
 
 ## Shellnet is not qualified by these results
 
-A read-only `network-status` probe at the SDK-documented Shellnet node failed from this environment with `Network is unreachable (os error 101)`. The command and response are recorded in `network-preflight.json`. No deploy, mint or network call was sent in this validation session.
+A read-only `network-status` probe at the SDK-documented Shellnet node failed from this environment with `Network is unreachable (os error 101)`. The command and response are recorded in [`evidence/sdk-0.6.7/network-preflight.json`](evidence/sdk-0.6.7/network-preflight.json). Only the read-only status query was attempted; no state-changing network message was submitted.
 
 The five scenarios use local synthetic ECC 7 and ECC 9. Shellnet's public SHELL faucet cannot supply these two non-SHELL market assets. Network deployment, ordinary live calls, funded live borrowing/repayment/liquidation and payout settlement still require an accessible node and a supported test-asset funding route. No mainnet execution, migration of existing funded accounts, runtime-controlled callback ordering or maintainer approval is established.
+
+## Coverage and source identity
+
+The five scenarios exercise `repay`, `remove_collateral`, `set_params`,
+`lend.params`, `collect_reserves` and withdrawal settlement. They do not
+execute `liquidate`, `write_off`, `redeem` or a pause toggle. The older
+SDK 0.4.0 journey is not evidence that these paths were rerun on SDK 0.6.7.
+Peak linear-memory capacity is measured; allocator heap peak is not separately
+measured.
+
+The runner's legacy `pr_head` field denotes the application baseline
+`8bb783e37de5d99a24acb3e89d13bdc56ac23d7d`, as does `application_baseline`
+in the summary. It is not a dynamically captured runner checkout identity.
+The SDK 0.6.7 runner and evidence were published in
+`5154d3f180f15193ed43b03ec19e6ed3f904440d`. Historical records remain unchanged;
+this documentation update does not claim a new run.
