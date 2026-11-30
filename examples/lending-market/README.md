@@ -1,5 +1,8 @@
 # Lending Market
 
+[SDK 0.6.7 executed local validation](VALIDATION-0.6.7.md): 49 native tests, deployment builds and five local-stand scenarios passed. Shellnet remains unqualified; the recorded node connection failed before submission.
+
+
 An over-collateralised lending market for one collateral asset and one borrowed
 asset (two ECC currencies), with a **utilisation-based interest curve**, **share-based
 supply accounting**, **liquidations**, **bad-debt write-off** and **acknowledged
