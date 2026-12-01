@@ -88,7 +88,7 @@ fn event_field_names(event: &EventIntent) -> Vec<String> {
 
 #[test]
 fn manifest_lengths_match_the_code() {
-    assert_eq!(manifest_type_len("state"), STATE_BYTES);
+    assert_eq!(manifest_type_len("state"), avm_vault_amm::NETWORK_STATE_BYTES);
     assert_eq!(manifest_type_len("config"), CONFIG_BYTES);
     assert_eq!(manifest_type_len("add_liquidity_args"), ADD_LIQUIDITY_ARGS_BYTES);
     assert_eq!(manifest_type_len("remove_liquidity_args"), REMOVE_LIQUIDITY_ARGS_BYTES);

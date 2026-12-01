@@ -1,10 +1,21 @@
 [package]
 name = "avm-contract-sdk"
 version = "0.1.1"
-edition.workspace = true
-rust-version.workspace = true
-license-file.workspace = true
+edition = "2021"
+rust-version = "1.99.1"
+license-file = "LICENSE.md"
 
 [lib]
+
+[features]
+# The mint surface of a system minter, the account that mints a currency.
+# Only a system minter enables it: an ordinary contract compiles without it and
+# builds to the same WASM.
+system-mint = []
+# The internal-event rings, the last events that each account keeps: internal
+# events, the reads that an outbound message declares and the reader of their
+# results. Only a contract that writes or reads rings enables it: an ordinary
+# contract compiles without it and carries no ring code.
+event-rings = []
 
 [dependencies]

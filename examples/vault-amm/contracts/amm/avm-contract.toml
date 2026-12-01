@@ -1,6 +1,7 @@
 [descriptor]
+owner_key_offset = 8
 execution_mode = "message_isolated"
-state_schema_id = "960d2c13cfa557f6a576f0c6552596a145493209e1628a4007581f9d3b33e962"
+state_schema_id = "e8e88425f092b088b7175e6dbea366b303aaae6468472a6b6e299218537b0689"
 
 [abi]
 state_root_type_id = 1
@@ -9,7 +10,7 @@ state_root_type_id = 1
 id = 1
 kind = "fixed_bytes"
 name = "state"
-len = 4376
+len = 10568
 
 [[abi.types]]
 id = 2
@@ -71,7 +72,7 @@ len = 32
 
 [[abi.methods]]
 name = "vault.amm.deploy"
-input_type_id = 2
+input_type_id = 12
 
 [[abi.methods]]
 name = "vault.amm.deposit"
@@ -483,3 +484,69 @@ message = "k fell"
 status_code = 3015
 name = "zero_output"
 message = "zero"
+
+[build]
+stack_bytes = 32768
+arena_bytes = 262144
+max_memory_bytes = 524288
+
+[[abi.types]]
+id = 12
+kind = "bytes"
+name = "wallet_bound_constructor"
+
+[[abi.types]]
+id = 13
+kind="bytes"
+name="wallet_setup_args"
+
+[[abi.methods]]
+name="wallet.gateway.initialize"
+input_type_id=13
+
+[[abi.methods]]
+name="wallet.gateway.deploy_child"
+input_type_id=13
+
+[[abi.methods]]
+name="wallet.send"
+input_type_id=13
+
+[[abi.methods]]
+name="wallet.receive"
+
+[[abi.methods]]
+name="wallet.callback"
+
+[[abi.types]]
+id=14
+kind="bytes"
+name="wallet_returned_currencies"
+
+[[abi.types]]
+id=15
+kind="u64"
+name="wallet_execution_status"
+
+[[abi.events]]
+name="wallet.callback"
+
+[[abi.events.fields]]
+id=1
+type_id=14
+name="extra"
+
+[[abi.events.fields]]
+id=2
+type_id=15
+name="status_code"
+
+# SDK067_DYNAMIC_WALLETS_V2: 64 full wallet identities; header 6192 bytes.
+[[abi.methods]]
+name="wallet.gateway.register"
+input_type_id=13
+
+[[abi.errors]]
+status_code=6700
+name="invalid_wallet_route"
+message="invalid setup, identity delegation or wallet route"

@@ -1,5 +1,5 @@
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
-#![cfg_attr(target_arch = "wasm32", deny(unsafe_code), no_std)]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Companion fixture: a payout destination bound to one Vault AMM. It accepts
 //! a withdrawal, records the receipt and echoes it in its callback, or it
@@ -16,10 +16,6 @@ use avm_contract_sdk::{
 #[path = "../../amm/src/ids.rs"]
 mod ids;
 
-#[cfg(target_arch = "wasm32")]
-#[allow(unsafe_code)]
-#[path = "../../amm/src/rt.rs"]
-mod rt;
 
 pub const STATE_BYTES: usize = 144;
 pub const ERR_AUTH: u32 = 2200;
@@ -152,4 +148,6 @@ pub fn last_receipt(state: &[u8]) -> Option<[u8; 32]> {
 }
 
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(Receiver, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(NetworkReceiver, arena_bytes = 262_144);
+
+pub type NetworkReceiver = avm_wallet_gateway::Gateway<Receiver,false>;

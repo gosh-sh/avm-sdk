@@ -11,6 +11,7 @@ name = "avm-vault-amm"
 version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",
+ "avm-wallet-gateway",
 ]
 
 [[package]]
@@ -18,6 +19,7 @@ name = "avm-vault-receiver"
 version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",
+ "avm-wallet-gateway",
 ]
 
 [[package]]
@@ -27,4 +29,11 @@ dependencies = [
  "avm-contract-sdk",
  "avm-vault-amm",
  "avm-vault-receiver",
+]
+
+[[package]]
+name = "avm-wallet-gateway"
+version = "0.1.0"
+dependencies = [
+ "avm-contract-sdk",
 ]

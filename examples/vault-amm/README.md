@@ -1,3 +1,5 @@
+> SDK 0.6.7 migration: see [MIGRATION-SDK067.md](MIGRATION-SDK067.md) for current build, wallet routing and qualification limits.
+
 # Vault AMM
 
 A constant-product (x·y = k) market maker for two ECC currencies, built as a
