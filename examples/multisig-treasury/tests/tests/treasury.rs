@@ -50,14 +50,14 @@ fn pay(sim: &mut Sim, to: avm_contract_sdk::AccountAddress, currency: u32, amoun
 #[test]
 fn the_manifest_matches_the_code() {
     let manifest = include_str!("../../contracts/treasury/avm-contract.toml");
-    assert!(manifest.contains(&format!("len = {STATE_BYTES}")), "state length");
+    assert!(manifest.contains(&format!("len = {}", avm_multisig_treasury::NETWORK_STATE_BYTES)), "state length");
     for code in 4000..=4017u32 {
         assert!(manifest.contains(&format!("status_code = {code}")), "error {code}");
     }
     for (name, _) in ids::EVENTS {
         assert!(manifest.contains(&format!("name = \"{name}\"")), "event {name}");
     }
-    assert_eq!(manifest.matches("[[abi.events]]").count(), ids::EVENTS.len());
+    assert_eq!(manifest.matches("[[abi.events]]").count(), ids::EVENTS.len()+1);
     let classes: BTreeSet<u64> = ids::EVENTS.iter().map(|(_, id)| *id).collect();
     assert_eq!(classes.len(), ids::EVENTS.len(), "event classes are unique and nonzero");
     assert!(!classes.contains(&0));

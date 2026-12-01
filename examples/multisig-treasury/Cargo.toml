@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contracts/treasury", "contracts/payee", "tests"]
+members = ["support/wallet-gateway", "contracts/treasury", "contracts/payee", "tests"]
 default-members = ["contracts/treasury"]
 
 [profile.release]

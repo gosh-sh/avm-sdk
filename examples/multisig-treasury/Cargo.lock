@@ -20,10 +20,19 @@ name = "avm-multisig-treasury"
 version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",
+ "avm-wallet-gateway",
 ]
 
 [[package]]
 name = "avm-treasury-payee"
+version = "0.1.0"
+dependencies = [
+ "avm-contract-sdk",
+ "avm-wallet-gateway",
+]
+
+[[package]]
+name = "avm-wallet-gateway"
 version = "0.1.0"
 dependencies = [
  "avm-contract-sdk",

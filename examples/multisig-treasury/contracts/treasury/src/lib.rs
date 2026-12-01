@@ -1,5 +1,5 @@
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
-#![cfg_attr(target_arch = "wasm32", deny(unsafe_code), no_std)]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Multisig treasury with a timelock, spending policies and a circuit breaker.
 //!
@@ -28,9 +28,6 @@ use avm_contract_sdk::{
 };
 
 pub mod ids;
-#[cfg(all(target_arch = "wasm32", feature = "guest"))]
-#[allow(unsafe_code)]
-mod rt;
 pub mod state;
 
 pub use state::{
@@ -784,4 +781,20 @@ fn callback(input: &MessageInput<'_>, mut state: State) -> Result<MessageOutput>
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "guest"))]
-avm_contract_sdk::export_message_contract!(Treasury, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(NetworkTreasury, arena_bytes = 262_144);
+
+/// Immutable full wallet bindings for fresh SDK 0.6.7 deployments.
+pub type NetworkTreasury = avm_wallet_gateway::Gateway<Treasury,true,NetworkWalletPolicy>;
+
+/// Verified key delegation adds only identities recognized by application state.
+pub struct NetworkWalletPolicy;
+impl avm_wallet_gateway::WalletPolicy for NetworkWalletPolicy {
+    const ENABLED:bool=true;
+    fn has_role(state:&[u8],key:&[u8;32])->bool {
+        State::decode(state).is_ok_and(|s| s.owners.contains(key))
+    }
+    fn transient(method:u64)->bool { method==ids::DEPOSIT }
+}
+
+/// Fresh network state includes the independently protected wallet header.
+pub const NETWORK_STATE_BYTES:usize=avm_wallet_gateway::HEADER+STATE_BYTES;

@@ -1,5 +1,5 @@
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
-#![cfg_attr(target_arch = "wasm32", deny(unsafe_code), no_std)]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Companion fixture: a payout destination bound to one treasury. It accepts a
 //! transfer, records the receipt and echoes it in its callback, or it
@@ -144,10 +144,8 @@ pub fn last_receipt(state: &[u8]) -> Option<[u8; 32]> {
     arr(state, OFF_LAST).ok()
 }
 
-#[cfg(target_arch = "wasm32")]
-#[allow(unsafe_code)]
-#[path = "../../treasury/src/rt.rs"]
-mod rt;
 
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(Payee, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(NetworkPayee, arena_bytes = 262_144);
+
+pub type NetworkPayee = avm_wallet_gateway::Gateway<Payee,false>;

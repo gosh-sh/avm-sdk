@@ -12,4 +12,5 @@ guest = []
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+avm-wallet-gateway={path="../../support/wallet-gateway"}
 avm-contract-sdk = { path = "../../../../crates/avm-contract-sdk" }

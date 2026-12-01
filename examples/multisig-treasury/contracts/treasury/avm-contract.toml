@@ -1,6 +1,7 @@
 [descriptor]
+owner_key_offset = 8
 execution_mode = "message_isolated"
-state_schema_id = "81d0d60da523098edf03d2ccac00d0ccbb01671873570a63a49abed363869edb"
+state_schema_id = "b7601c64e13fdcfc262133aa8b4f03337e87efd2ae81dd61285065c1c2a64638"
 
 [abi]
 state_root_type_id = 1
@@ -9,7 +10,7 @@ state_root_type_id = 1
 id = 1
 kind = "fixed_bytes"
 name = "state"
-len = 3264
+len = 9456
 
 [[abi.types]]
 id = 2
@@ -459,3 +460,69 @@ message = "a payout to this recipient is already in flight"
 status_code = 4017
 name = "not_ready"
 message = "proposal is in the wrong state"
+
+[build]
+stack_bytes = 32768
+arena_bytes = 262144
+max_memory_bytes = 524288
+
+[[abi.types]]
+id=8
+kind="bytes"
+name="wallet_bound_constructor"
+
+[[abi.types]]
+id = 9
+kind="bytes"
+name="wallet_setup_args"
+
+[[abi.methods]]
+name="wallet.gateway.initialize"
+input_type_id=9
+
+[[abi.methods]]
+name="wallet.gateway.deploy_child"
+input_type_id=9
+
+[[abi.methods]]
+name="wallet.send"
+input_type_id=9
+
+[[abi.methods]]
+name="wallet.receive"
+
+[[abi.methods]]
+name="wallet.callback"
+
+[[abi.types]]
+id=10
+kind="bytes"
+name="wallet_returned_currencies"
+
+[[abi.types]]
+id=11
+kind="u64"
+name="wallet_execution_status"
+
+[[abi.events]]
+name="wallet.callback"
+
+[[abi.events.fields]]
+id=1
+type_id=10
+name="extra"
+
+[[abi.events.fields]]
+id=2
+type_id=11
+name="status_code"
+
+# SDK067_DYNAMIC_WALLETS_V2: 64 full wallet identities; header 6192 bytes.
+[[abi.methods]]
+name="wallet.gateway.register"
+input_type_id=9
+
+[[abi.errors]]
+status_code=6700
+name="invalid_wallet_route"
+message="invalid setup, identity delegation or wallet route"
