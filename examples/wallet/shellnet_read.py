@@ -28,13 +28,18 @@ import urllib.parse
 import urllib.request
 
 
-def fetch(url, body=None):
-    headers = {"Accept": "application/json", "User-Agent": "avm-sdk-example"}
+# Every SDK HTTP request names the SDK: shellnet's front answers 403 to the
+# default Python user agent.
+USER_AGENT = "avm-sdk/0.6.8"
+
+
+def fetch(url, body=None, timeout=30):
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if body is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=body, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()

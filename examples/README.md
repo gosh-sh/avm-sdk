@@ -111,8 +111,8 @@ and returns a `DataPatchList` that changes only the eight-byte counter.
 Use it to validate large retained state and narrow state patches without
 replacing the complete state image.
 
-AccountBatch execution is not supported by the node yet; a message to such
-code ends with status 21.
+AccountBatch execution is inactive on the bundled stand and shellnet. A call
+that reaches the execution-mode check returns status 21.
 
 Contract A v1 sends this message within its own DApp to message-isolated code,
 so the delivery is local-free: the message carries no FUEL fee and contract A's

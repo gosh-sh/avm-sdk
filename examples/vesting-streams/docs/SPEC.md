@@ -61,9 +61,9 @@ body is empty. Invalid messages have no state, event, or outbound effects.
 Every payout and refund destination is distinct across all streams, including
 zero-entitlement refund destinations of irrevocable streams. This lets the vault
 identify a failed callback's lane without relying on a success body. All destinations
-belong to the vesting account's DApp and differ from the vesting account itself.
-Constructor data names each destination by account id with a zero DApp id;
-`init` places the vesting account's own DApp id.
+differ from the vesting account itself. Constructor data accepts each full
+address and interprets a legacy zero DApp id as the vesting account's own DApp.
+Payments between DApps incur the cross-DApp delivery fee.
 Success echoes the 26-byte receipt: index `u8`, lane `u8`, nonce `u64`, amount `u128`.
 
 Callbacks must be native internal messages from the bound lane destination to
@@ -98,8 +98,8 @@ start at 120:
 | Row offset | Length | Meaning |
 | --- | ---: | --- |
 | 0 | 64 | Beneficiary wallet address |
-| 64 | 64 | Payout address (constructor data: zero DApp id, account id) |
-| 128 | 64 | Refund address (constructor data: zero DApp id, account id) |
+| 64 | 64 | Payout address |
+| 128 | 64 | Refund address |
 | 192 | 16 | Total principal |
 | 208 / 212 / 216 / 220 | 4 each | Start / cliff / end offsets and step duration |
 | 224 | 1 | Revocable flag |

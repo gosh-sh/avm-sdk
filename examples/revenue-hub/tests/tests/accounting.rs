@@ -40,13 +40,12 @@ fn sixteen_beneficiaries_can_hold_and_settle_full_u128_revenue_concurrently() {
 }
 
 #[test]
-fn initialization_rejects_an_untested_cross_dapp_destination() {
-    // Member receivers are named by account id: a DApp id in the slot is refused.
-    let mut data = init_data(&config());
-    data[MEMBERS_BASE + 64..MEMBERS_BASE + 96].copy_from_slice(&[0x22; 32]);
-    let spec = Spec { deploy: true, body: envelope(&data), ..Spec::default() };
-    let bytes = frame(&[], &spec);
-    fails(&<RevenueVault as avm_contract_sdk::Contract>::init(input(&bytes)), E_ARGS);
+fn initialization_preserves_a_full_cross_dapp_destination() {
+    let mut c = config();
+    c.members[0].destination = AccountAddress { dapp_id: [0x22; 32], account_id: [0x22; 32] };
+    let spec = Spec { deploy: true, body: envelope(&c.encode()), ..Spec::default() };
+    let state = initialize::<RevenueVault>(&spec);
+    assert_eq!(Config::decode(&state[..CONFIG_BYTES]).unwrap(), c);
 }
 #[test]
 fn publication_deploy_places_member_receivers_in_its_own_dapp() {

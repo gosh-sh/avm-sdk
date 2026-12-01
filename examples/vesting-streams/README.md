@@ -27,10 +27,8 @@ callback settles or restores its entitlement. Missing callbacks keep that lane
 pending. Cancellation after end preserves all earned funds. Native callbacks may carry unused FUEL refunds as SHELL; those refunds
 cannot replace or enlarge the principal entitlement.
 
-The local journey deploys one wallet per stand identity and publishes the
-receiver and vesting packages; the owner wallet, the first contract of the
-application's DApp, then deploys the receivers and both grant books there by
-internal deploys. It funds grants of 1,000, 600 and 300 test units, exercises claims from a foreign wallet, externals
+The local journey externally deploys one wallet per stand identity, each
+receiver and both grant books. Every deployed account starts its own DApp. It funds grants of 1,000, 600 and 300 test units, exercises claims from a foreign wallet, externals
 under a foreign key or with value, and premature claims, rejects and retries a
 payout and a refund, then checks receiver totals `[[400,600],[400,200],[300,0]]`. It requires final
 claimed=1,100, refunded=800, held=0 and pending=0 for the primary grant book.
@@ -59,8 +57,8 @@ compilations. The checksum-pinned Binaryen 133 optimizer runs twice and its
 outputs must match. Generated evidence goes into the external directory
 selected above.
 
-Recipients must be distinct accounts in the vesting account's DApp; constructor
-data names each by account id. Receivers are bound
+Recipients must be distinct from the vesting account and each other.
+Constructor data accepts full addresses in any DApp. Receivers are bound
 fixtures that retain payments and provide no withdrawal API. Callback checks
 use native VM authenticity and replay protection; they do not promise safety
 against arbitrary forged VM headers. No upgrade or state migration is supplied.

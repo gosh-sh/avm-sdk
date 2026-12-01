@@ -1,3 +1,46 @@
+# AVM SDK 0.6.8
+
+- Revenue Hub and Vesting Streams accept complete addresses for externally
+  deployed peers. Each external deploy creates its own DApp. Deploy the
+  components, pass their full addresses to Init and bind, and rebuild the
+  bundled contracts to use the fix. Existing same-DApp constructor data with
+  a zero DApp id still resolves to the deployed account's DApp.
+- The Contract A v1 example reserves one SHELL for callback-requesting
+  forwards to another DApp. Its same-DApp callback path and no-callback
+  reserve are unchanged.
+- The batch patch example accepts a valid internal patch message from
+  a different DApp.
+- The application gates exercise external deployments, Init, bind, and
+  cross-DApp callback delivery.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. A change to these settings changes the profile identity.
+
+## Compatibility
+
+- The host tools and local stand use runtime source
+  `11451d4a83c8dcf6731010b63157872a2f82c366`. The Wasmtime profile and FUEL
+  caps match SDK 0.6.7. AccountBatch execution remains inactive on the stand
+  and shellnet. Calls that reach the execution-mode check return status 21.
+- `network-call` and `network-deploy` keep the `--bm-endpoint` option of
+  SDK 0.6.7, and `network-deploy --bm-endpoint` keeps the Block Manager deploy
+  confirmation, with the same output and exit status. The installed
+  `avm-local-stand` command now runs `scripts/avm-local-stand.sh`, which
+  provides these options with `scripts/block_manager.py` and Python 3. See
+  [Block Manager attribution](network.md#block-manager-attribution).
+- To go back to an earlier release, remove the `avm-local-stand` link that
+  SDK 0.6.8 created in your bin directory, then install the earlier release
+  with its own installer.
+- SDK 0.6.8 works with the current shellnet node and with its next update.
+  The update keeps the node message API, the Block Manager token and account
+  reads, and the account layout that the SDK uses. After the update,
+  AccountBatch code executes on shellnet instead of returning status 21, and
+  one AccountBatch invocation is capped at 1031871955 FUEL. The bundled stand
+  keeps the current shellnet behaviour.
+- The guest SDK crate remains version `0.1.1`. Its input buffer and arena
+  implementation match SDK 0.6.7. Existing deployments continue to execute
+  the WASM they already run.
+
 # AVM SDK 0.6.7
 
 - Attribute network messages to a Block Manager: `network-deploy` and `network-call` take `--bm-endpoint <url>`, read that Block Manager's current attribution token with `GET /v2/avm/bm_token` and send it with the message. The network counts each attributed message that executes successfully and pays its fee toward that Block Manager's reward. Without the option a message is not attributed, as before. See [Block Manager attribution](network.md#block-manager-attribution).

@@ -73,10 +73,7 @@ fn process(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
                     return Err(E_RECEIVER_ARGS);
                 }
                 let a = address_at(body, 0)?;
-                if !nonzero_address(a)
-                    || a == input.destination
-                    || a.dapp_id != input.destination.dapp_id
-                {
+                if !nonzero_address(a) || a == input.destination {
                     return Err(E_RECEIVER_ARGS);
                 }
                 put_address(&mut next, 32, a);

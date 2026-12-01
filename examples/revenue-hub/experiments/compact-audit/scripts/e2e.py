@@ -7,11 +7,8 @@ SDK wallet example. Members and governance act through their own keyed wallets
 internal call, with any value, to the keyless vault. Receivers and the audit
 ledger keep their owner key (the deploy owner_id) for their owner's externals.
 
-Each package is published by an external deploy, whose account is the first
-contract of its own DApp. The developer wallet is the first contract of the
-application's DApp: it creates the audit ledger, the receivers and the vault
-there by internal deploys of the published code, and their constructor data
-names those in-DApp peers by account id.
+Every application account is deployed externally in its own DApp.
+Constructor and bind data carry the actual full peer addresses.
 """
 import argparse
 import json
@@ -195,16 +192,14 @@ class Stand:
 
 
 def address_bytes(value):return bytes.fromhex(value.replace(":",""))
-# Constructor data names in-DApp peers by account id with a zero DApp id: a
-# receiver's audit ledger and the vault's member receivers.
-def receiver_config(audit,index):return bytes(32)+address_bytes(audit)[32:]+bytes([index])+bytes(7)+(10000).to_bytes(16,"little")
+def receiver_config(audit,index):return address_bytes(audit)+bytes([index])+bytes(7)+(10000).to_bytes(16,"little")
 def vault_config(signers,receivers):
     data=bytearray(2400)
     for i,wallet in enumerate(signers):data[i*64:i*64+64]=address_bytes(wallet)
     data[192:196]=(30).to_bytes(4,"little");data[196:200]=(300).to_bytes(4,"little")
     data[200:216]=(10000).to_bytes(16,"little");data[216]=3
     for i,(receiver,weight) in enumerate(zip(receivers,[5000,3000,2000])):
-        o=224+i*136;data[o:o+64]=address_bytes(signers[i]);data[o+96:o+128]=address_bytes(receiver)[32:];data[o+128:o+130]=weight.to_bytes(2,"little")
+        o=224+i*136;data[o:o+64]=address_bytes(signers[i]);data[o+64:o+128]=address_bytes(receiver);data[o+128:o+130]=weight.to_bytes(2,"little")
     return bytes(data)
 def decoded(result):
     b=bytes.fromhex(result["raw_state"]);assert len(b)==4192
@@ -241,19 +236,18 @@ def run(sdk,output):
             # Receivers and the audit ledger keep the Developer key, their deploy
             # owner_id, at their owner_key_offset.
             owner_key=identities["developer"]
-            # Publish each package; the developer wallet deploys the application's accounts.
-            stand.deploy("audit","audit-publication",b"\x03",owner_id=owner_key)
-            audit=stand.deploy("audit","audit",b"\x03",owner_id=owner_key,deployer="developer")
+            audit=stand.deploy("audit","audit",b"\x03",owner_id=owner_key)
             # The host chooses the mode from the previous *whole* account image.
             audit_account = next(a for a in stand.command("inspect")["accounts"] if a["address"] == audit)
             assert audit_account["canonical_byte_length"] == 391, audit_account
             audit_limits = {"data_bytes": 332, "canonical_account_bytes": 391,
                             "first_post_init_mode": "FullReplace"}
-            stand.deploy("receiver","receiver-publication",receiver_config(audit,0),owner_id=owner_key)
-            receivers=[stand.deploy("receiver",f"member-{i}",receiver_config(audit,i),owner_id=owner_key,deployer="developer") for i in range(3)]
+            receivers=[stand.deploy("receiver",f"member-{i}",receiver_config(audit,i),owner_id=owner_key) for i in range(3)]
             config=vault_config([stand.wallets[m] for m in members],receivers)
-            stand.deploy("vault","revenue-publication",config)
-            vault=stand.deploy("vault","revenue",config,owner_id=owner_key,deployer="developer")
+            vault=stand.deploy("vault","revenue",config,owner_id=owner_key)
+            addresses = [vault, audit, *receivers, *stand.wallets.values()]
+            assert len({address.split(":")[0] for address in addresses}) == len(addresses)
+            assert all(dapp == account for dapp, account in (address.split(":") for address in addresses))
             # Read actual fixture owner keys rather than assume them.
             r=stand.call(audit,"hub.audit.status");assert bytes.fromhex(r["raw_executor_output"])[9] == 0
             audit_owner=roles[r["raw_state"][16:80]]
@@ -325,11 +319,7 @@ def run(sdk,output):
                 r=stand.send(vault,"hub.vault.claim",bytes([i]),wallet=wallet)
                 assert decoded(r)["members"][i]["claimable"]==0
             r=stand.send(vault,"hub.vault.status");final=expect(r,received=10010,paid=10010,claimable=0,pending=0,dust=0,claim_attempts=5)
-            # The configuration, governance wallets included, never changed after
-            # init, which placed the member receivers in the vault's DApp.
-            placed=bytearray(config)
-            for i in range(3):placed[288+i*136:320+i*136]=address_bytes(vault)[:32]
-            assert bytes.fromhex(r["raw_state"])[:2400]==placed
+            assert bytes.fromhex(r["raw_state"])[:2400] == config
             actual_receipts=[]
             for i,address in enumerate(receivers):
                 r=stand.call(address,"hub.receiver.status",identity=receiver_owners[i]);b=bytes.fromhex(r["raw_state"])

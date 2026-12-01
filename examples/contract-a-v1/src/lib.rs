@@ -134,7 +134,13 @@ impl Contract for ContractA {
         output.outbound_intents = vec![OutboundIntent {
             input_index: 0,
             destination,
-            fuel_fee_shells: BATCH_FUEL_FEE_SHELLS * u128::from(callback_method_id == 0),
+            // A message to another DApp is a paid route and needs a reserve,
+            // as in contract-a-v2.
+            fuel_fee_shells: if callback_method_id == 0 {
+                BATCH_FUEL_FEE_SHELLS
+            } else {
+                u128::from(destination.dapp_id != input.destination.dapp_id)
+            },
             extra: vec![
                 CurrencyAmount { currency_id: 0, amount: VALUE_ECC0 },
                 CurrencyAmount { currency_id: EXTRA_CURRENCY_ID, amount: EXTRA_CURRENCY_AMOUNT },

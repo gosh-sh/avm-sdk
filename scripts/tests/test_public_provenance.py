@@ -165,7 +165,8 @@ def private_build(base, layout):
 def package(fixture, output, extra=None):
     ids = {"source_commit": SOURCE, "sdk_commit": SDK, "profile_sha256": digest(profile()), "lock_sha256": digest(LOCK)}
     tracked = {"profiles/wasmtime-release-profile.v1": profile(), "LICENSE.md": b"SDK license fixture\n",
-               "docs/releases.md": b"# Releases fixture\n", **(extra or {})}
+               "docs/releases.md": b"# Releases fixture\n",
+               "scripts/avm-local-stand.sh": b"#!/bin/sh\necho stand command fixture\n", **(extra or {})}
 
     def tracked_files(root, prefix):
         return {name: data for name, data in tracked.items() if name == prefix or name.startswith(prefix + "/")}

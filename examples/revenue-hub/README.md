@@ -51,10 +51,8 @@ all guests, official two-build reproducibility, two independent pinned optimizer
 outputs, canonical IDs, exports/zero host imports, and 12 native/WASM ABI vectors.
 It runs actual legacy and compact local-stand journeys, rejected deliveries and
 retry, governance negatives, canonical state-mode boundaries, copied-state restart,
-rent deltas, legacy upgrade rejection and journal replay. Each journey publishes
-the packages by external deploys; the developer wallet, the first contract of
-the application's DApp, then deploys the audit ledger, receivers and vault there
-by internal deploys.
+rent deltas, legacy upgrade rejection and journal replay. Both journeys deploy the
+audit ledger, each receiver and the vault externally as DApp originators.
 
 Both journeys require `10010 = 5005 + 3003 + 2002` paid, zero pending/claimable/
 dust, matching audit totals/counts, and an empty queue. Replay must match roots,
@@ -77,7 +75,8 @@ Missing native callbacks leave individual claims pending. There is no timeout
 unlock, sweeping of liabilities, arbitrary withdrawal or recovery service.
 Pausing or selecting an unfunded operating reserve can prevent new claims.
 Callback authenticity relies on AVM-native provenance and canonical queue replay
-protection. Same-DApp local fixtures do not prove other routing environments.
+protection. The local fixtures deploy each component as the originator of its own DApp, so
+component messages are cross-DApp messages.
 
 ## Source and license
 

@@ -42,7 +42,6 @@ impl Contract for BatchPatchContract {
         let Some(ecc0) = extra.next() else { return failure() };
         let Some(currency) = extra.next() else { return failure() };
         if message.source == input.destination
-            || message.source.dapp_id != input.destination.dapp_id
             || message.destination != input.destination
             || ecc0.currency_id != 0
             || ecc0.amount != VALUE_ECC0

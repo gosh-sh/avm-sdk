@@ -22,8 +22,6 @@ fn zero_value(input: &MessageInput<'_>) -> ResultCode<()> {
     }
 }
 fn initialize(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
-    // Payout and refund receivers are named by account id and live in this
-    // account's DApp.
     let config = Config::decode_init(deploy_data(input)?, input.destination.dapp_id)?;
     // The owner key sits at owner_key_offset 0 and must be the deploy owner_id,
     // which the account address commits to. The owner deploys by an external

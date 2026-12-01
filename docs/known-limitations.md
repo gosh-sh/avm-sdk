@@ -46,9 +46,12 @@ do instead. Each item links to the page with the details.
 
 ## Execution
 
-- **No AccountBatch execution.** Code built with
-  `execution_mode = "account_batch"` deploys, but every message to it ends with
-  status 21. Use `message_isolated`; see [FUEL and SHELL](fuel-and-fees.md#which-routes-are-free).
+- **AccountBatch execution is inactive on shellnet and the bundled stand.**
+  Code built with `execution_mode = "account_batch"` can deploy. A call that reaches the
+  execution-mode check returns status 21. Use `message_isolated`. See
+  [FUEL and SHELL](fuel-and-fees.md#which-routes-are-free). The next shellnet
+  node update executes AccountBatch code; the bundled stand keeps the current
+  shellnet behaviour.
 - **Fixed callback budget.** A callback handler always runs on 1 SHELL of
   FUEL and memory; see [callback budget](fuel-and-fees.md#callback-budget).
 - **No BN254 host functions.** Contracts that need BN254 must bring their own

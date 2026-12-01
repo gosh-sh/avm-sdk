@@ -28,8 +28,9 @@ def main():
     scratch = out / "tmp"
     scratch.mkdir(exist_ok=True)
     env = os.environ.copy()
-    env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), CARGO_TARGET_DIR=str(out / "target"),
-               AVM_GUEST_CHECKER_TARGET_DIR=str(out / "target"))
+    target = str(Path(env.get("CARGO_TARGET_DIR") or out / "target").resolve())
+    env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), CARGO_TARGET_DIR=target,
+               AVM_GUEST_CHECKER_TARGET_DIR=target)
     runtime = out / "runtime"
     inputs = {}
     for name, source in (("bin/avm-contract-build", args.builder),

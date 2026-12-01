@@ -1,12 +1,12 @@
 {
   "version": 2,
-  "stack_bytes": 2640,
-  "arena_bytes": 132257,
   "initial_memory_bytes": 65536,
   "peak_memory_bytes": 393216,
   "test_calls": 38,
   "test_wasm_hashes": [
-    "3e4109ce7cf8c7f864357d1d07c93890d3d48b980cb4ef1119b746e1c6ab23c0",
-    "7021aafbfbf78897d6580499ff4f7aff23cf91e2c7ced10c71b1b824af149908"
-  ]
+    "2a3e4ec03c66cea1318c1757860a3ac04897b73afea7263366215938a605491a",
+    "b2ec776f0a9ddb111aa49aae86708ed3b6aa5b2b699b0d5f0c5b22797c42be34"
+  ],
+  "stack_bytes": 2640,
+  "arena_bytes": 132257
 }

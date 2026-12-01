@@ -8,10 +8,9 @@ token denomination or a mapping/conversion of the former unnamed main asset.
 A deposit requires positive principal and may also donate positive SHELL; no
 other ECC is accepted. Membership is fixed on initialization: each of 1–16
 members has a unique wallet address, a unique recipient address, and positive basis-point
-weight. Weights sum to 10,000. The vault, its member receivers and the audit
-ledger are in one DApp: constructor data names each in-DApp peer by account id
-with a zero DApp id, and `init` places the account's own DApp id. Member and
-signer wallets keep full addresses and may be in any DApp.
+weight. Weights sum to 10,000. The vault, member receivers, audit ledger and
+wallets may be in different DApps. Messages between them pay the cross-DApp
+delivery fee when they cross DApps.
 
 For cumulative deposited principal `R`, member `i` is entitled to
 `E_i(R) = floor(R × weight_i / 10,000)`. Each deposit credits only
@@ -67,7 +66,7 @@ retries do not consume an append-only receipt history.
 This relies on AVM admitting only authentic VM-owned callbacks and rejecting
 canonical queue replay. The contract cannot observe the outgoing materialized
 message hash at dispatch time and does not authenticate arbitrarily forged native
-callback frames. Creation-LT behavior is tested in the pinned same-DApp local
+callback frames. Creation-LT behavior is tested in the pinned local
 stand; other routing/runtime combinations are outside the validated scope.
 
 There is no timeout that clears an unresolved claim. A never-arriving callback
@@ -132,8 +131,8 @@ All fields are little-endian; addresses are DApp ID then account ID.
 
 Each member slot contains wallet address (64), destination (64), weight (2),
 padding (6). Unused slots are zero. Init extracts this configuration from the
-admitted ACDP deployment envelope. There each destination has a zero DApp id;
-init places the vault's own DApp id, so the persisted configuration holds the
+admitted ACDP deployment envelope. Each destination can be a full address.
+A legacy zero DApp id resolves to the vault's DApp. The persisted configuration holds the
 full receiver address. Deploy is permissionless: the configuration,
 governance and member wallets included, is part of `init_data` and so of the
 account address. A redeploy with the same package, `owner_id`, salt and
@@ -173,9 +172,9 @@ The 224-byte receiver state holds its owner key (the deploy `owner_id`, at
 externals), audit address, once-bound
 vault address, member index, last accepted claim nonce, received total, receipt
 count, audit reserve, and rejection/duplicate fault controls. Its 88-byte
-constructor data is a zero DApp id, the audit ledger's account id (32), member
+constructor data is the audit ledger's full address (64), member
 index (1), zero padding (7) and audit reserve (16): the audit ledger lives in
-the receiver's DApp.
+the receiver's DApp when the audit address uses a legacy zero DApp id.
 
 Receipt body is `index:u8 + claim_nonce:u64 + amount:u128` (25 bytes). A receiver
 accepts only a regular internal transfer from its bound vault with a callback
@@ -197,14 +196,14 @@ Records begin at offset 2,052; each is 32 bytes:
 `last_nonce:u64 + received_total:u128 + receipt_count:u64`.
 
 Only the owner can bind each member index once to a distinct
-receiver in the same DApp. Reports must have the correct index/source, regular
+receiver by its full address. Reports must have the correct index/source, regular
 internal method, zero transferred principal, no extras, and an increasing nonce.
 
 The audit is a message-isolated contract: each report runs in its own call. A
 valid report patches only its member's 32-byte record and emits one event; an
 invalid report fails with its own status and has no effect. AccountBatch
-execution is not supported by the node yet; a message to such code ends with
-status 21.
+execution is inactive on the bundled stand and shellnet. A call that reaches
+the execution-mode check returns status 21.
 
 External setup/status and internal reports support the state-update mode
 requested by the VM.

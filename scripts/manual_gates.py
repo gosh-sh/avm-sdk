@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -138,6 +139,7 @@ def main():
     parser.add_argument("--sdk", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--optimizer", type=Path, help="checksum-pinned Binaryen 133 wasm-opt")
+    parser.add_argument("--serial", action="store_true", help="reuse and reclaim isolated Cargo targets between gate groups")
     args = parser.parse_args()
     source, sdk, evidence = args.source.resolve(), args.sdk.resolve(), args.evidence.resolve()
     require(os.environ.get("AVM_SDK_QUALIFICATION") == "1"
@@ -163,6 +165,16 @@ def main():
     lock = threading.Lock()
     failed = threading.Event()
     target_root = Path(os.environ.get("CARGO_TARGET_DIR") or source / "target").resolve() / "gate-groups"
+    serial_workspace = None
+    if args.serial:
+        target_root.mkdir(parents=True, exist_ok=True)
+        serial_workspace = tempfile.TemporaryDirectory(prefix="serial-", dir=target_root)
+        target_root = Path(serial_workspace.name)
+
+    def target_for(group):
+        if not args.serial:
+            return target_root / group
+        return target_root / ("engine" if group in {"engine", "e2e"} else "debug")
 
     def runner(section, target):
         def run(label, argv, cwd=source, tests=False, exact=None, python_tests=False,
@@ -221,7 +233,7 @@ def main():
     guest = guest_environment()
 
     def checks_and_sdk():
-        cargo_target = target_root / "checks"
+        cargo_target = target_for("checks")
         run = runner("checks", cargo_target)
         run("shared-avm-preflight", ["bash", "scripts/check-avm-ci-preflight.sh"],
             environment=preflight_environment(scratch))
@@ -248,7 +260,7 @@ def main():
             run(manifest.parent.name + "-clippy", [guest["CARGO"], "clippy", "--locked", "--offline", "--manifest-path", str(manifest), "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"], sdk, environment=environment)
 
     def runtime_unit_and_executor():
-        cargo_target = target_root / "debug"
+        cargo_target = target_for("debug")
         run = runner("runtime", cargo_target)
         packages = ["avm-config", "avm-contract-sdk", "avm-contract-build", "avm-code-registry", "avm-deploy-upgrade", "avm-economics", "avm-effect-materializer", "avm-test-harness", "avm-wasm-code", "avm-wasm-executor"]
         selection = [arg for package in packages for arg in ("-p", package)]
@@ -294,7 +306,7 @@ def main():
     def applications(node_graph=False):
         application_evidence = evidence / ("node-examples" if node_graph else "stand-examples")
         application_evidence.mkdir()
-        cargo_target = target_root / ("engine" if node_graph else "applications")
+        cargo_target = target_for("engine" if node_graph else "applications")
         def application_runner(section, target):
             execute = runner(section + ("-node" if node_graph else ""), target)
             def run(label, *positional, **options):
@@ -333,6 +345,13 @@ def main():
         # separate target directory.
         def tools_and_bounty():
             run = application_runner("applications", cargo_target / "tools")
+            run("external-example-peers", [sys.executable, "-B",
+                str(consumer_sdk / "scripts/tests/external_example_peers.py"), "--sdk", str(consumer_sdk),
+                "--optimizer", str(optimizer), "--output",
+                str(application_evidence / "external-example-peers.json")], environment=guest)
+            run("bm-endpoint", [sys.executable, "-B",
+                str(consumer_sdk / "scripts/tests/bm_endpoint.py"), "--sdk", str(consumer_sdk), "--output",
+                str(application_evidence / "bm-endpoint.json")], environment=guest)
             run("contract-memory-sections", [sys.executable, "-B", str(sdk / "scripts/tests/contract_memory.py"),
                 "--sdk", str(consumer_sdk), "--builder", str(builder),
                 "--output", str(application_evidence / "contract-memory-sections")], environment=guest)
@@ -394,17 +413,12 @@ def main():
                 str(consumer_sdk / "examples/factory-child-provenance/prove.sh")], consumer_sdk,
                 environment=application_environment)
 
-        groups = [threading.Thread(target=guarded, args=(group,), name=group.__name__)
-                  for group in (tools_and_bounty, revenue_hub, remaining_applications)]
-        for thread in groups:
-            thread.start()
-        for thread in groups:
-            thread.join()
+        run_groups((tools_and_bounty, revenue_hub, remaining_applications))
 
     engine = {}
 
     def engine_qualification():
-        cargo_target = target_root / "engine"
+        cargo_target = target_for("engine")
         run = runner("engine", cargo_target)
         # Inspect and compile the actual node graph. Separately run
         # the owner assertions with the exact same compiled Wasmtime feature set.
@@ -431,7 +445,7 @@ def main():
         engine["node_wasmtime_features"] = node_features
 
     def end_to_end():
-        test = tester(runner("e2e", target_root / "e2e"))
+        test = tester(runner("e2e", target_for("e2e")))
         test("avm-test-harness", ["--test", "e2e_standard_contract_stand"], ["e2e_standard_contract_stand"], release=True)
         test("avm-test-harness", ["--test", "e2e_deploy_upgrade_and_code_lifecycle"], release=True)
 
@@ -445,13 +459,28 @@ def main():
             with lock:
                 errors.append(f"{group.__name__}: {error}")
 
-    threads = [threading.Thread(target=guarded, args=(group,), name=group.__name__)
-               for group in (checks_and_sdk, runtime_unit_and_executor, applications,
-                             engine_qualification, end_to_end)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    def run_groups(groups):
+        if args.serial:
+            for group in groups:
+                if failed.is_set():
+                    break
+                guarded(group)
+        else:
+            threads = [threading.Thread(target=guarded, args=(group,), name=group.__name__)
+                       for group in groups]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+    if args.serial:
+        run_groups((checks_and_sdk, runtime_unit_and_executor, applications))
+        debug_target = target_for("debug")
+        if debug_target.is_dir():
+            shutil.rmtree(debug_target)
+        run_groups((end_to_end, engine_qualification))
+    else:
+        run_groups((checks_and_sdk, runtime_unit_and_executor, applications, engine_qualification, end_to_end))
     require(not errors, "gate groups failed: " + "; ".join(errors))
     # Repeat every application gate with tools compiled in the actual node graph.
     # The SDK and node executions retain separate consumer copies and evidence.
@@ -473,6 +502,8 @@ def main():
     clean(source)
     clean(sdk)
     require(head(source) == result["source_commit"] and head(sdk) == result["sdk_commit"], "source changed during gates")
+    if serial_workspace is not None:
+        serial_workspace.cleanup()
     result["passed"] = True
     (evidence / "gates.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"passed": True, "gates": len(result["gates"]), "evidence": str(evidence)}))

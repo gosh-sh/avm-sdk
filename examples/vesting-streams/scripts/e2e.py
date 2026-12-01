@@ -8,11 +8,8 @@ call, with any value, to the application. The owner key is also kept by the
 vesting and receiver accounts at owner_key_offset 0 for their owner's
 no-value externals.
 
-Each package is published by an external deploy, whose account is the first
-contract of its own DApp. The owner wallet is the first contract of the
-application's DApp: it creates the receivers and the vesting accounts there by
-internal deploys of the published code, and the vesting constructor data names
-those receivers by account id.
+Each application account is deployed externally in its own DApp.
+Constructor and bind data carry the actual full peer addresses.
 """
 import argparse
 import json
@@ -208,12 +205,10 @@ class Stand:
         account["events"] = [e.hex() for e in events]
         return account
 
-# Constructor data names the payout and refund receivers by account id with a
-# zero DApp id: they live in the vesting account's DApp.
 def config(owner, owner_wallet, wallets, recipients):
     b=bytearray(1976);b[:32]=bytes.fromhex(owner);b[32:96]=address_bytes(owner_wallet);b[96:112]=(10000).to_bytes(16,'little');b[112]=3
     for i,(amount,cliff,end,step,revocable) in enumerate([(1000,200,500,0,1),(600,100,400,100,1),(300,200,400,0,0)]):
-        o=120+i*232;b[o:o+64]=address_bytes(wallets[i]);b[o+96:o+128]=address_bytes(recipients[i][0])[32:];b[o+160:o+192]=address_bytes(recipients[i][1])[32:];b[o+192:o+208]=amount.to_bytes(16,'little')
+        o=120+i*232;b[o:o+64]=address_bytes(wallets[i]);b[o+64:o+128]=address_bytes(recipients[i][0]);b[o+128:o+192]=address_bytes(recipients[i][1]);b[o+192:o+208]=amount.to_bytes(16,'little')
         for off,value in [(208,100),(212,cliff),(216,end),(220,step)]:b[o+off:o+off+4]=value.to_bytes(4,'little')
         b[o+224]=revocable
     return bytes(b)
@@ -238,9 +233,7 @@ def run(sdk,output):
             claim_roles=['developer','package-owner','user']
             # The owner wallet holds the 1,900 ECC0 principal it funds the grants with.
             wallets=[stand.wallet(role,identities[role.replace('-','_')],extra_currencies='0:1900' if role==owner_role else None) for role in claim_roles]
-            # Publish each package; the owner wallet deploys the application's accounts.
-            stand.deploy('receiver','receiver-publication',bytes([0,0]),owner_id=owner_key)
-            recipients=[[stand.deploy('receiver',f'receiver-{i}-{k}',bytes([k,i]),owner_id=owner_key,deployer=owner_role) for k in range(2)] for i in range(3)]
+            recipients=[[stand.deploy('receiver',f'receiver-{i}-{k}',bytes([k,i]),owner_id=owner_key) for k in range(2)] for i in range(3)]
             receiver_owners=[]
             for pair in recipients:
                 owners=[]
@@ -249,8 +242,10 @@ def run(sdk,output):
                     assert r['raw_state'][:64] == owner_key, 'receiver owner key must equal the deploy owner_id'
                     owners.append(owner_role)
                 receiver_owners.append(owners)
-            stand.deploy('vesting','vesting-publication',config(owner_key,stand.wallets[owner_role],wallets,recipients),owner_id=owner_key)
-            vault=stand.deploy('vesting','vesting',config(owner_key,stand.wallets[owner_role],wallets,recipients),owner_id=owner_key,deployer=owner_role)
+            vault=stand.deploy('vesting','vesting',config(owner_key,stand.wallets[owner_role],wallets,recipients),owner_id=owner_key)
+            addresses = [vault, *wallets, *(address for pair in recipients for address in pair)]
+            assert len({address.split(":")[0] for address in addresses}) == len(addresses)
+            assert all(dapp == account for dapp, account in (address.split(":") for address in addresses))
             origin_time = stand.time
             for i,pair in enumerate(recipients):
                 for k,address in enumerate(pair):stand.call(address,'stream.receiver.bind',address_bytes(vault),identity=receiver_owners[i][k])
@@ -297,7 +292,7 @@ def run(sdk,output):
                 for k,address in enumerate(pair):
                     r=stand.call(address,'stream.receiver.status',identity=receiver_owners[i][k]);b=bytes.fromhex(r['raw_state']);o=104+i*32;actual[i].append(int.from_bytes(b[o+8:o+24],'little'))
             assert actual==[[400,600],[400,200],[300,0]],actual
-            late_vault = stand.deploy('vesting', 'late-funded-vesting', config(owner_key, stand.wallets[owner_role], wallets, recipients), owner_id=owner_key, deployer=owner_role)
+            late_vault = stand.deploy('vesting', 'late-funded-vesting', config(owner_key, stand.wallets[owner_role], wallets, recipients), owner_id=owner_key)
             stand.command('fund-user', address=stand.wallets[owner_role], shells=10_000_000, extra_currencies='0:1900')
             stand.time += 1000
             late = stand.send(late_vault, 'stream.vesting.fund', value=1900, identity=owner_role)

@@ -18,6 +18,9 @@ import uuid
 ROOT = "avm-sdk-linux-x86_64"
 ARCHIVE = ROOT + ".tar.gz"
 BINARIES = ("avm-contract-build", "avm-local-stand")
+# The installed commands. avm-local-stand runs the binary through a script that
+# adds the Block Manager options; links of earlier releases point at bin/.
+COMMANDS = {"avm-contract-build": "bin/avm-contract-build", "avm-local-stand": "scripts/avm-local-stand.sh"}
 TAG = re.compile(r"avm-dev-([0-9a-f]{12})-sdk-([0-9a-f]{12})\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
@@ -243,6 +246,7 @@ def verify_payload(files, tag):
                 "profiles/wasmtime-release-profile.v1", "LICENSE.md",
                 "licenses/Acki-Nacki-Node-LICENSE.md", "THIRD-PARTY-NOTICES.json"}
     required.update("bin/" + name for name in BINARIES)
+    required.update(COMMANDS.values())
     require(required <= files.keys(), "missing required release payload")
     profile = parse_profile(files["profiles/wasmtime-release-profile.v1"])
     require(profile["cargo_lock_sha256"] == digest(files["provenance/runtime.Cargo.lock"]),
@@ -397,9 +401,9 @@ def install_archive(archive, checksum, tag, sdk_home, bin_dir):
         previous = {}
         for name in BINARIES:
             command = bin_dir / name
-            target = str(current / "bin" / name)
+            targets = (str(current / COMMANDS[name]), str(current / "bin" / name))
             if command.is_symlink():
-                require(os.readlink(command) == target, f"refusing to replace unrelated command: {command}")
+                require(os.readlink(command) in targets, f"refusing to replace unrelated command: {command}")
                 previous[command] = os.readlink(command)
             else:
                 require(not command.exists(), f"refusing to replace user command: {command}")
@@ -429,7 +433,7 @@ def install_archive(archive, checksum, tag, sdk_home, bin_dir):
         changed = []
         try:
             for command in previous:
-                atomic_link(str(current / "bin" / command.name), command)
+                atomic_link(str(current / COMMANDS[command.name]), command)
                 changed.append(command)
             atomic_link(str(root), current)
         except OSError:

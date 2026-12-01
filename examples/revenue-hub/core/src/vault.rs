@@ -35,10 +35,8 @@ impl Config {
     pub fn decode(b: &[u8]) -> HubResult<Self> {
         Self::decode_in(b, None)
     }
-    /// Decodes deploy init data. Member receivers live in the deployed vault's
-    /// DApp, so the init data names each one by account id: the DApp id half of
-    /// its destination is zero, and `dapp_id`, the DApp of the deployed vault,
-    /// is placed there.
+    /// Decodes full member destinations and resolves legacy zero DApp ids
+    /// to the deployed vault's DApp.
     pub fn decode_init(b: &[u8], dapp_id: [u8; 32]) -> HubResult<Self> {
         Self::decode_in(b, Some(dapp_id))
     }
@@ -64,10 +62,9 @@ impl Config {
         }
         if let Some(dapp_id) = dapp_id {
             for m in &mut members[..usize::from(b[216]).min(MAX_MEMBERS)] {
-                if m.destination.dapp_id != [0; 32] {
-                    return Err(E_ARGS);
+                if m.destination.dapp_id == [0; 32] {
+                    m.destination.dapp_id = dapp_id;
                 }
-                m.destination.dapp_id = dapp_id;
             }
         }
         let c = Self {

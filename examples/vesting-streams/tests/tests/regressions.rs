@@ -229,21 +229,24 @@ fn init_accepts_any_time_and_refuses_repeat() {
     fails(<Vesting as avm_contract_sdk::Contract>::init(input(&b)), E_ARGS)
 }
 #[test]
-fn init_refuses_cross_dapp_and_self_recipient() {
-    // Recipients are named by account id: a DApp id in the slot, the vesting
-    // account's own id, a duplicate and a zero id are refused.
-    let payout = HEADER_BYTES + 64;
-    let mut other_dapp = init_data(&config());
-    other_dapp[payout..payout + 32].copy_from_slice(&[0x22; 32]);
+fn init_refuses_self_duplicate_and_zero_recipients() {
     let mut own = config();
     own.streams[0].payout = address(1);
     let mut duplicate = config();
     duplicate.streams[0].payout = duplicate.streams[1].refund;
     let mut zero = config();
     zero.streams[0].payout.account_id = [0; 32];
-    for data in [other_dapp, init_data(&own), init_data(&duplicate), init_data(&zero)] {
+    for data in [init_data(&own), init_data(&duplicate), init_data(&zero)] {
         init_failure(Spec { body: envelope(&data), ..Spec::default() }, E_ARGS)
     }
+}
+#[test]
+fn init_preserves_a_full_cross_dapp_recipient() {
+    let mut c = config();
+    c.streams[0].payout =
+        avm_contract_sdk::AccountAddress { dapp_id: [9; 32], account_id: [9; 32] };
+    let spec = Spec { deploy: true, body: envelope(&c.encode()), ..Spec::default() };
+    assert_eq!(State::decode(&initialize::<Vesting>(&spec)).unwrap().config, c);
 }
 #[test]
 fn init_accepts_a_deploy_from_the_owner_wallet_only() {

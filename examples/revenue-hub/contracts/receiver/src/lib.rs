@@ -26,7 +26,6 @@ fn initialize(input: MessageInput<'_>) -> HubResult<MessageOutput> {
     }
     let body = input.deploy().map_err(|_| E_ARGS)?.init_data();
     if body.len() != 88
-        || body[..32] != [0; 32]
         || body[65..72] != [0; 7]
         || body[64] >= MAX_MEMBERS as u8
         || !input.state.is_empty()
@@ -34,9 +33,10 @@ fn initialize(input: MessageInput<'_>) -> HubResult<MessageOutput> {
     {
         return Err(E_RECEIVER_ARGS);
     }
-    // The audit ledger lives in this receiver's DApp: the init data names it by
-    // account id, after a zero DApp id.
-    let audit = AccountAddress { dapp_id: input.destination.dapp_id, account_id: array(body, 32)? };
+    let mut audit = address_at(body, 0)?;
+    if audit.dapp_id == [0; 32] {
+        audit.dapp_id = input.destination.dapp_id;
+    }
     let fuel = u128_at(body, 72)?;
     if !nonzero_address(audit) || audit == input.destination || fuel == 0 {
         return Err(E_RECEIVER_ARGS);
@@ -85,10 +85,7 @@ fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
                 return Err(E_RECEIVER_ARGS);
             }
             let vault = address_at(body, 0)?;
-            if !nonzero_address(vault)
-                || vault == input.destination
-                || vault.dapp_id != input.destination.dapp_id
-            {
+            if !nonzero_address(vault) || vault == input.destination {
                 return Err(E_RECEIVER_ARGS);
             }
             put_address(&mut next, 96, vault);

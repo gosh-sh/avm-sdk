@@ -55,6 +55,7 @@ def payload():
     files = {
         "bin/avm-contract-build": b"builder fixture\n",
         "bin/avm-local-stand": b"stand fixture\n",
+        "scripts/avm-local-stand.sh": b"#!/bin/sh\necho stand command fixture\n",
         "profiles/wasmtime-release-profile.v1": profile,
         "provenance/runtime.Cargo.lock": lock,
         "LICENSE.md": b"SDK MIT license fixture\n",
@@ -151,7 +152,8 @@ class IntegrityTests(unittest.TestCase):
         archive, checksum = write_archive(self.root)
         installed = self.install(archive, checksum)
         self.assertEqual((self.sdk_home / "current").resolve(), installed.resolve())
-        self.assertEqual((self.bin_dir / "avm-local-stand").read_bytes(), b"stand fixture\n")
+        self.assertEqual((self.bin_dir / "avm-local-stand").read_bytes(), b"#!/bin/sh\necho stand command fixture\n")
+        self.assertEqual((self.bin_dir / "avm-contract-build").read_bytes(), b"builder fixture\n")
         before = {path.relative_to(installed): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
                   for path in installed.rglob("*") if path.is_file()}
         for name in release.BINARIES:
@@ -161,6 +163,16 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(self.install(archive, checksum), installed)
             self.assertEqual({path.relative_to(installed): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
                               for path in installed.rglob("*") if path.is_file()}, before)
+
+    def test_install_moves_an_earlier_stand_link_to_the_stand_command(self):
+        archive, checksum = write_archive(self.root)
+        self.bin_dir.mkdir()
+        current = self.sdk_home / "current"
+        for name in release.BINARIES:
+            (self.bin_dir / name).symlink_to(current / "bin" / name)
+        self.install(archive, checksum)
+        self.assertEqual((self.bin_dir / "avm-local-stand").readlink(), current / "scripts/avm-local-stand.sh")
+        self.assertEqual((self.bin_dir / "avm-contract-build").readlink(), current / "bin/avm-contract-build")
 
     def test_reinstall_reports_lost_execute_permissions_without_activation(self):
         files = payload()

@@ -107,10 +107,8 @@ impl Config {
     pub fn decode(b: &[u8]) -> ResultCode<Self> {
         Self::decode_in(b, None)
     }
-    /// Decodes deploy init data. Payout and refund receivers live in the
-    /// deployed account's DApp, so the init data names each one by account id:
-    /// the DApp id half of its address is zero, and `dapp_id`, the DApp of the
-    /// deployed account, is placed there.
+    /// Decodes full payout and refund destinations and resolves legacy zero
+    /// DApp ids to the deployed account's DApp.
     pub fn decode_init(b: &[u8], dapp_id: [u8; 32]) -> ResultCode<Self> {
         Self::decode_in(b, Some(dapp_id))
     }
@@ -143,12 +141,11 @@ impl Config {
             };
         }
         if let Some(dapp_id) = dapp_id {
-            for s in &mut c.streams[..usize::from(c.count).min(MAX_STREAMS)] {
-                for a in [&mut s.payout, &mut s.refund] {
-                    if a.dapp_id != [0; 32] {
-                        return Err(E_ARGS);
+            for stream in &mut c.streams[..usize::from(c.count).min(MAX_STREAMS)] {
+                for address in [&mut stream.payout, &mut stream.refund] {
+                    if address.dapp_id == [0; 32] {
+                        address.dapp_id = dapp_id;
                     }
-                    a.dapp_id = dapp_id;
                 }
             }
         }

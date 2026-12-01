@@ -55,8 +55,8 @@ The following routes are chargeable:
 - callbacks;
 - `AccountBatch` execution, under its Library-defined pooled economics.
 
-AccountBatch execution is not supported by the node yet; a message to such
-code ends with status 21.
+AccountBatch execution is inactive on the bundled stand and shellnet. A call
+that reaches the execution-mode check returns status 21.
 
 Local-free applies only to delivery and receiver compute for that message. It
 does not waive storage rent, code publication fees, account initialization

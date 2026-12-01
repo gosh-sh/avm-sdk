@@ -23,11 +23,13 @@ fn init_spec(destination: AccountAddress, audit_slot: [[u8; 32]; 2]) -> Spec {
     Spec { destination, deploy: true, body: envelope(&body), ..Spec::default() }
 }
 #[test]
-fn audit_is_named_by_account_id_and_lives_in_the_receiver_dapp() {
+fn audit_init_preserves_full_addresses_and_resolves_legacy_addresses() {
     let init =
         |s: &Spec| <PayoutReceiver as avm_contract_sdk::Contract>::init(input(&frame(&[], s)));
-    // A DApp id in the slot, a zero id and the receiver's own id are refused.
-    for slot in [[[0x22; 32], [9; 32]], [[0; 32], [0; 32]], [[0; 32], address(2).account_id]] {
+    let audit = [[0x22; 32], [0x22; 32]];
+    let state = initialize::<PayoutReceiver>(&init_spec(address(2), audit));
+    assert_eq!((&state[32..64], &state[64..96]), (&audit[0][..], &audit[1][..]));
+    for slot in [[[0; 32], [0; 32]], [[0; 32], address(2).account_id]] {
         fails(&init(&init_spec(address(2), slot)), E_RECEIVER_ARGS);
     }
     // A publication deploy creates a DApp whose id is the receiver's own id;

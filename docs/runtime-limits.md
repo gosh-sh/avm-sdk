@@ -1,10 +1,8 @@
 # Runtime limits, rent and deployment identity
 
-These are the **SDK 0.6.7 local stand** settings. Its FUEL caps are the network
-execution defaults. All of them are development configuration, not mainnet
-promises. The runtime configuration leaves
-launch values for these limits and rent prices unspecified (`TBD`). Obtain the
-active network configuration before estimating production costs or capacity.
+These are the **SDK 0.6.8 local stand** settings. Its FUEL caps match
+shellnet. Obtain the active network configuration before estimating
+production costs or capacity.
 
 The bundled Wasmtime profile's engine settings `signals_based_traps` and
 `pooling_linear_memory_keep_resident` are provisional development values, as
@@ -32,7 +30,11 @@ On a chargeable isolated call the budget is the smaller of the message reserve
 converted to FUEL and the message cap. Increasing `fuel_fee_shells` beyond the
 cap cannot buy a larger execution. Local-free messages are also metered and
 capped. The bucket cap bounds one `AccountBatch` invocation; each
-`MessageIsolated` call has its own message allowance. See [FUEL and SHELL](fuel-and-fees.md).
+`MessageIsolated` call has its own message allowance. AccountBatch
+execution is inactive on this stand and shellnet. See [FUEL and SHELL](fuel-and-fees.md).
+The next shellnet node update executes AccountBatch code and sets the bucket
+cap to the message cap, 1031871955 FUEL. The message cap and `fuel_per_shell`
+do not change.
 
 SDK 0.5.1 raises these caps from 10000000 and 100000000 FUEL; operation
 prices, volume charges and the memory payment are unchanged from SDK 0.5.0.

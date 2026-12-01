@@ -215,7 +215,6 @@ fn isolated(input: MessageInput<'_>) -> HubResult<MessageOutput> {
         let index = usize::from(body[0]);
         let source = address_at(body, 1)?;
         if !nonzero_address(source)
-            || source.dapp_id != input.destination.dapp_id
             || source == input.destination
             || address_at(input.state, HEADER_BYTES + index * 64)? != zero_address()
         {
