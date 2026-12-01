@@ -22,16 +22,25 @@ The available stand commands are listed in the
   callback accounting checked against an independent arithmetic oracle.
 - [fungible-token](fungible-token/README.md): a fixed-supply internal token ledger
   with bounded holder slots, transfer errors and event/replay checks.
-- [lending-market](lending-market/README.md): over-collateralised lending with
-  share-based supply, a utilisation interest curve, liquidations, bad-debt
-  write-off and acknowledged payouts, sized for the 64 KiB deploy limit from the
-  start; checked by behaviour, integration and randomized invariant tests.
 - [factory-child-provenance](factory-child-provenance/README.md): derived-address
   checks and their limits. A derived address does not authenticate current code.
 
 These are developer examples, not audited financial applications. They use
 explicit application assets and require matching tools/profile; an application
 asset such as currency ID 0 is separate from fee-paying SHELL at currency ID 2.
+
+### Lending market: SDK 0.6.5 and 0.6.7 local validation
+
+- [lending-market](lending-market/README.md): over-collateralised lending with
+  share-based supply, a utilisation interest curve, liquidations, bad-debt
+  write-off and acknowledged payouts. Native tests and five local-stand
+  scenarios are documented for SDK 0.6.5 and 0.6.7.
+  The 72,460-byte (0.6.5) and 72,451-byte (0.6.7) market WASM artifacts exceed
+  the historical 65,536-byte whole-deploy-body limit. The validated 0.6.5
+  [code-deploy environment](https://github.com/gosh-sh/avm-sdk/blob/avm-dev-d72c855b2eae-sdk-d89a8e7c92c2/docs/runtime-limits.md#state-output-and-deploy-body-are-different-limits)
+  permits a 3,145,728-byte external deploy body carrying code; this does not
+  qualify the older stand configuration in this repository's base or Shellnet.
+  See the versioned validation reports for coverage and remaining limits.
 
 ### `deploy-callback-repro` (unreleased)
 

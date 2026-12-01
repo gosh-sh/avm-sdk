@@ -4,7 +4,6 @@
 
 [SDK 0.6.7 executed local validation](VALIDATION-0.6.7.md): 49 native tests, deployment builds and five local-stand scenarios passed. Shellnet remains unqualified; the recorded node connection failed before submission.
 
-
 An over-collateralised lending market for one collateral asset and one borrowed
 asset (two ECC currencies), with a **utilisation-based interest curve**, **share-based
 supply accounting**, **liquidations**, **bad-debt write-off** and **acknowledged
@@ -15,7 +14,7 @@ payouts**. The market depends on the SDK.
 | `contracts/lending` | the market (`avm-lending-market`): `state.rs` (canonical state), `math.rs` (256-bit `mul_div`, rate curve) |
 | `contracts/payee` | fixture that receives a payout, echoes the receipt, or rejects it (exercises the bounce path) |
 | `tests` | 33 behaviour tests, 5 math unit tests, 10 market↔payee integration tests, 1 randomized invariant test (40 seeds × 1,500 steps + crash scenarios) |
-| `scripts` | `gen_abi.py` (manifests + `ids.rs` from one description), `check-sdk065.sh` (builds, tests and local-stand scenarios), `e2e.py` (historical SDK 0.4.0 journey) |
+| `scripts` | `gen_abi.py` (manifests + `ids.rs` from one description), `check-sdk065.sh` / `check-sdk067.sh` (version-specific builds, tests and local-stand scenarios), `e2e.py` (historical SDK 0.4.0 journey) |
 | `docs/SPEC.md` | the accounting rules and rounding directions |
 
 ## How it works
@@ -91,6 +90,13 @@ receipts), full-replaced on each call. Errors 5000–5016. Events: `lend.created
 `lend.action` (one event for every ledger movement, with an action code, amount,
 an action-specific number, holder and counterparty), `lend.price`, `lend.params`.
 
+## Verify on AVM SDK 0.6.7
+
+Follow [VALIDATION-0.6.7.md](VALIDATION-0.6.7.md#reproduce) for the pinned
+bundle, toolchain and `scripts/check-sdk067.sh` command. Its committed logs and
+scenario records belong to SDK 0.6.7; they do not replace the historical 0.6.5
+artifact measurements.
+
 ## Verify on AVM SDK 0.6.5
 
 Use Rust and Cargo 1.99.1 with the `wasm32-unknown-unknown` target. Use the
@@ -114,3 +120,10 @@ and debt pair. Use fresh stand state and synthetic balances. Guest calls from
 wallets use SHA-256 of the full internal wallet address as the holder key.
 The administrator's external key remains the owner. Existing-account migration
 and Shellnet deployment remain unvalidated.
+
+The SDK 0.6.5 and 0.6.7 stand scenarios exercise repayment, collateral release,
+parameter updates and `lend.params`, reserve collection and withdrawal
+settlement. They do not execute liquidation, write-off, redemption or a pause
+toggle; those have native coverage, with an older stand journey recorded only
+for SDK 0.4.0. Peak linear-memory capacity is measured; allocator heap peak is
+not separately measured. Runtime-controlled callback ordering remains unqualified.

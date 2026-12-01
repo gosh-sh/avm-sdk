@@ -1,9 +1,30 @@
 # Lending Market validation on AVM SDK 0.6.5
 
-The compatibility patch was validated against the pinned SDK 0.6.5 Linux
-bundle with Rust 1.99.1. Two independent local deployment builds produced
-byte-identical WASM, ACAB and descriptors for the market, test payee and wallet.
-The native workspace passed 49 tests.
+The original report attributes validation to source revision
+`8bb783e37de5d99a24acb3e89d13bdc56ac23d7d`, using the pinned SDK 0.6.5 Linux
+bundle and Rust 1.99.1. It records 49 native tests and byte-identical deployment
+artifacts for the market, test payee and wallet.
+
+## Provenance and reproducibility scope
+
+The historical `scripts/e2e-sdk065.py` hard-codes
+`pr_head=b02056417049f3d8dc1b71a57fbb76af9b1f1d1e`. That is the pre-adaptation
+baseline, not a measured checkout revision. The source attribution above comes
+from the published validation report and PR, not from that JSON field. No full
+SDK 0.6.5 scenario records or separate two-invocation hash comparison are
+committed in this tree; the recorded source/run association cannot be
+independently authenticated from that constant.
+
+`scripts/check-sdk065.sh` invokes the deployment builder once per project.
+The pinned SDK's [builder documentation](https://github.com/gosh-sh/avm-sdk/blob/avm-dev-d72c855b2eae-sdk-d89a8e7c92c2/examples/README.md#build-an-example)
+states that each invocation performs two builds and rejects non-reproducible
+output. This is the reproducibility check provided by the checked-in command;
+a separate pair of script invocations is not evidenced here.
+The later [SDK 0.6.7 report](VALIDATION-0.6.7.md) links committed build logs and
+full scenario records for that SDK only. Historical runner metadata is retained
+unchanged; this clarification does not claim a new execution.
+
+## Recorded measurements
 
 | Market artifact or resource | Measurement |
 | --- | ---: |
@@ -47,3 +68,7 @@ existing funded accounts and Shellnet validation remain open.
 
 Run [scripts/check-sdk065.sh](scripts/check-sdk065.sh) as described in the
 [README](README.md#verify-on-avm-sdk-065) to reproduce the local results.
+
+The five scenarios do not execute `liquidate`, `write_off`, `redeem` or a pause
+toggle. The older SDK 0.4.0 liquidation/write-off/redemption journey is historical
+evidence for its recorded revisions, not a rerun of those paths on SDK 0.6.5.
