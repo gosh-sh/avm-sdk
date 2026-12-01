@@ -1,3 +1,5 @@
+> SDK 0.6.7 migration: see [MIGRATION-SDK067.md](MIGRATION-SDK067.md) for current build, wallet routing and qualification limits.
+
 # Lending Market
 
 [SDK 0.6.7 executed local validation](VALIDATION-0.6.7.md): 49 native tests, deployment builds and five local-stand scenarios passed. Shellnet remains unqualified; the recorded node connection failed before submission.
