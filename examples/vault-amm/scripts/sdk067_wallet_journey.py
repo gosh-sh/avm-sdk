@@ -20,11 +20,6 @@ def child(parent,meta,salt,init,descriptor):
  body[266:268]=le(len(salt),2);body[268:272]=le(len(init),4)
  return address,bytes(body)+salt+init
 def run(sdk,root,main,output,proof_mode=False,scenario=None,council_stress=False):
- cache=Path('/root/h2so4-sdk067-build-20261130/sdk')
- if cache.exists():
-  for rel in ('bin/avm-local-stand','profiles/wasmtime-release-profile.v1'):
-   assert hashlib.sha256((sdk/rel).read_bytes()).digest()==hashlib.sha256((cache/rel).read_bytes()).digest()
-  sdk=cache
  spec=importlib.util.spec_from_file_location('original_journey',root/'scripts/e2e.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
  Base=m.Stand
  stress_members=[hashlib.sha256(f'maximum-council-member-{i}'.encode()).hexdigest() for i in range(3)]
