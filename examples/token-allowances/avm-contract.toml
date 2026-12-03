@@ -1,0 +1,144 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "allowance_token_state"
+len = 1680
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "allowance_token_transfer_args"
+len = 72
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "allowance_token_approve_args"
+len = 80
+
+[[abi.types]]
+id = 4
+kind = "fixed_bytes"
+name = "allowance_token_transfer_from_args"
+len = 136
+
+[[abi.types]]
+id = 5
+kind = "u64"
+name = "event_amount"
+
+[[abi.types]]
+id = 6
+kind = "fixed_bytes"
+name = "event_address"
+len = 64
+
+[[abi.methods]]
+name = "token.transfer"
+input_type_id = 2
+
+[[abi.methods]]
+name = "token.approve"
+input_type_id = 3
+
+[[abi.methods]]
+name = "token.transfer_from"
+input_type_id = 4
+
+[[abi.events]]
+name = "token.transferred"
+
+[[abi.events.fields]]
+id = 1
+type_id = 5
+name = "amount"
+
+[[abi.events.fields]]
+id = 2
+type_id = 6
+name = "from"
+
+[[abi.events.fields]]
+id = 3
+type_id = 6
+name = "to"
+
+[[abi.events]]
+name = "token.approved"
+
+[[abi.events.fields]]
+id = 1
+type_id = 5
+name = "amount"
+
+[[abi.events.fields]]
+id = 2
+type_id = 6
+name = "owner"
+
+[[abi.events.fields]]
+id = 3
+type_id = 6
+name = "spender"
+
+[[abi.errors]]
+status_code = 1500
+name = "wallet_caller_required"
+message = "token calls must be internal messages from a wallet"
+
+[[abi.errors]]
+status_code = 1501
+name = "invalid_args"
+message = "arguments must have the exact length, nonzero addresses, a nonzero amount where one is moved, and a spender different from the owner"
+
+[[abi.errors]]
+status_code = 1502
+name = "invalid_token_state"
+message = "token state is malformed or not in canonical form"
+
+[[abi.errors]]
+status_code = 1503
+name = "insufficient_balance"
+message = "the owner's balance is lower than the amount"
+
+[[abi.errors]]
+status_code = 1504
+name = "holder_capacity_exhausted"
+message = "token ledger has no free holder slot for a new recipient"
+
+[[abi.errors]]
+status_code = 1505
+name = "insufficient_allowance"
+message = "the spender's allowance from the owner is lower than the amount"
+
+[[abi.errors]]
+status_code = 1506
+name = "allowance_capacity_exhausted"
+message = "token ledger has no free allowance slot for a new spender"
+
+[[abi.errors]]
+status_code = 1507
+name = "invalid_event"
+message = "token event fields could not be encoded"
+
+[[abi.errors]]
+status_code = 1508
+name = "invalid_initial_holder"
+message = "token init data must be the nonzero 64-byte wallet address of the initial holder"
+
+[[abi.errors]]
+status_code = 1509
+name = "unknown_method"
+message = "method is not part of the token ABI"
+
+[[abi.errors]]
+status_code = 1510
+name = "allowance_mismatch"
+message = "approve expected a different current allowance than the one on record"
