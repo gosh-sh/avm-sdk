@@ -19,11 +19,13 @@ rustc --version
 sha256sum "$builder" "$stand" "$profile" "$optimizer" > "$evidence/tool-sha256.txt"
 cargo fmt --all -- --check
 python3 -B scripts/oracle.py --check
+python3 -B tests/test_relative_schedule.py
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings 2>&1 | tee "$evidence/clippy-native.txt"
 cargo test --workspace --locked --offline 2>&1 | tee "$evidence/native-tests.txt"
 bash scripts/build.sh "$sdk" "$optimizer"
 for contract in vesting receiver; do
-  cargo clippy -p "avm-stream-$contract" --target wasm32-unknown-unknown --locked --offline -- -D warnings 2>&1 | tee "$evidence/clippy-wasm-$contract.txt"
+  AVM_GUEST_ARENA_BYTES="$(sed -n 's/^arena_bytes: //p' "contracts/$contract/target/avm-build-provenance.txt")" \
+    cargo clippy -p "avm-stream-$contract" --target wasm32-unknown-unknown --locked --offline -- -D warnings 2>&1 | tee "$evidence/clippy-wasm-$contract.txt"
 done
 python3 -B scripts/verify_artifacts.py --output "$evidence/artifacts.json"
 python3 -B scripts/e2e.py --sdk "$sdk" --output "$evidence/avm-e2e.json"

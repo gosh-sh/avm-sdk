@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import tomllib
 
 import blake3 as reference_blake3
 
@@ -94,7 +95,20 @@ def read_accounts(path):
     return read_state(path)[:2]
 
 
-def wasm_facts(data, batch):
+def fixture_memory_maximum(root, source):
+    """Keep the historical bundle oracle separate from deployment selection."""
+    config = tomllib.loads((root / "avm-contract.toml").read_text())
+    explicit = config.get("build", {}).get("max_memory_bytes")
+    if explicit is not None:
+        return explicit
+    if not source and (root / "avm-memory.json").is_file():
+        from contract_memory import declared_maximum
+        return declared_maximum(root / "avm-contract.toml")
+    # Earlier bundles and marked measurement builds used the admission cap.
+    return 33554432
+
+
+def wasm_facts(data, batch, maximum_bytes=33554432):
     """Independent section decoder; no builder/admission implementation is imported."""
     def leb(position):
         value = 0
@@ -122,7 +136,7 @@ def wasm_facts(data, batch):
             minimum, cursor = leb(cursor)
             maximum, cursor = leb(cursor)
             assert count == 1 and flags == 1 and cursor == end
-            assert 1 <= minimum <= maximum == 512
+            assert 1 <= minimum <= maximum and maximum * 65536 == maximum_bytes
             memory = {"minimum_bytes": minimum * 65536, "maximum_bytes": maximum * 65536}
         if section == 7:
             count, cursor = leb(position)
@@ -146,7 +160,7 @@ def wasm_facts(data, batch):
 
 
 class Journey:
-    def __init__(self, bundle, evidence, label):
+    def __init__(self, bundle, evidence, label, source=False):
         self.bundle = bundle
         self.evidence = evidence / label
         self.evidence.mkdir(parents=True)
@@ -155,10 +169,11 @@ class Journey:
         self.sequence = 0
         self.time = 1_800_000_000
         self.label = label
+        self.source = source
         self.command_history = []
         self.initial_state = None
         self.identities = None
-        self.current = json.loads((bundle / "BUILD-MANIFEST.json").read_bytes())["schema"] == "gosh.avm-sdk.release.v2"
+        self.current = source or json.loads((bundle / "BUILD-MANIFEST.json").read_bytes())["schema"] == "gosh.avm-sdk.release.v2"
 
     def run(self, command, expected=0, **options):
         argv = [str(self.bundle / "bin/avm-local-stand"), command,
@@ -189,7 +204,7 @@ class Journey:
         return dict(block_time=self.time, created_at=self.time,
                     expire_at=self.time + 3600, fuel_fee_shells=fee)
 
-    def deploy(self, example, command="deploy", **extra):
+    def deploy(self, example, command="deploy", funding_extra="", **extra):
         artifacts = self.bundle / "examples" / example / "target/avm"
         options = dict(wasm=artifacts / "contract.wasm", acab=artifacts / "contract.acab",
                        descriptor=artifacts / "contract.descriptor", salt_hex=example.encode().hex(),
@@ -200,8 +215,11 @@ class Journey:
         assert self.state.read_bytes() == before, "unfunded deploy must have no state effects"
         address = missing["address"]
         # The 64-KiB batch fixture incurs rent at each later logical second.
-        # Fund the entire journey so its error probe reaches real guest code.
-        self.run("fund-user", address=address, shells=1000000)
+        # Fund the entire journey so rent never exhausts the account.
+        # An external carries no value: the account is funded with any
+        # currency it later sends.
+        funding = {"extra_currencies": funding_extra} if funding_extra else {}
+        self.run("fund-user", address=address, shells=1000000, **funding)
         deployed = self.run(command, **options)
         assert int(deployed["receipt"]["charged_shells"]) > 0
         assert address in read_accounts(self.state)[0]
@@ -209,9 +227,76 @@ class Journey:
 
     def call(self, address, method, args=None, **extra):
         return self.run("call", address=address, method=method, args_json=json.dumps(args),
-                        identity="user",
+                        identity=extra.pop("identity", "user"),
                         extra_currencies=extra.pop("extra_currencies", ""),
                         **self.timing(), **extra)
+
+    def internal_deploy(self, creator, method, example, funding_extra=""):
+        """Deploys the published code of `example` from `creator`; returns the address.
+
+        An internal deploy creates the account in the deploying contract's
+        DApp, and the account id does not depend on the DApp
+        (the deploy address rule): the address is the
+        creator's DApp id and the account id of the deploy. The deploy refers
+        to the published selection, without code bytes. The user, the owner of
+        the creator, signs `method`: `wallet.send` sends the deploy and
+        requests its callback; contract-a-v2's `causal.a.deploy` sends it with
+        the value of one forward and no callback.
+        """
+        def code(name):
+            artifacts = self.bundle / "examples" / name / "target/avm"
+            return [blake3((artifacts / f"contract.{kind}").read_bytes()) for kind in ("wasm", "descriptor")]
+        package = blake3(b"AVM_CODE_PACKAGE" + code("contract-a-v1")[0])
+        wasm, descriptor = code(example)
+        selection = blake3(b"AVM_CODE_SELECTION" + package + wasm + descriptor)
+        owner, salt = bytes.fromhex(self.identities["user"]), example.encode()
+        account = blake3(b"AVM_ACCOUNT_ID\0\0" + package + owner + struct.pack("<H", len(salt)) + salt + blake3(b""))
+        address = creator.split(":")[0] + ":" + account.hex()
+        funding = {"extra_currencies": funding_extra} if funding_extra else {}
+        self.run("fund-user", address=address, shells=1000000, **funding)
+        header = bytearray(288)
+        header[:4] = b"ACDP"
+        header[8:136] = selection + package + wasm + descriptor
+        header[136:200] = owner + blake3(b"")
+        header[266:268] = struct.pack("<H", len(salt))
+        # wallet.send: destination | method id 0 | no FUEL reserve on this
+        # local-free route | callback requested | no currencies | deploy body.
+        # causal.a.deploy: destination | method id 0 | no callback | deploy body.
+        arguments = bytes(16) + b"\x01\x00" if method == "wallet.send" else bytes(8)
+        args = bytes.fromhex(address.replace(":", "")) + bytes(8) + arguments + bytes(header) + salt
+        self.call(creator, method, "0x" + args.hex())
+        assert read_accounts(self.state)[0][address]["selected_code_id"] == selection.hex()
+        return address
+
+    def application(self, receiver):
+        """Publishes the codes and lets the wallet create the application in
+        its DApp; returns the sender and the receiver.
+
+        Each external deploy is the first contract of its own DApp
+        (the deploy address rule): the publication
+        deploys put the codes into the Code Library, and the wallet, the first
+        contract of the application's DApp, deploys the sender there, so the
+        forward to the receiver stays a same-DApp route. As designed,
+        contract-a-v2 deploys contract-b: the wallet deploys contract-a-v2,
+        whose `causal.a.deploy` sends the value of one forward with the
+        deploy, and whose `causal.a.version` keeps the two payouts of
+        contract-b's init. contract-batch-patch takes no value; the wallet
+        deploys it.
+        """
+        batch = receiver == "contract-batch-patch"
+        self.deploy("contract-a-v1")
+        if not batch:
+            self.deploy("contract-a-v2", command="publish-version")
+        self.deploy(receiver, command="publish-version")
+        wallet = self.deploy("wallet")
+        sender = self.internal_deploy(wallet, "wallet.send", "contract-a-v1", funding_extra="0:100,7:40")
+        if batch:
+            return sender, self.internal_deploy(wallet, "wallet.send", receiver)
+        deployer = self.internal_deploy(wallet, "wallet.send", "contract-a-v2", funding_extra="0:37,7:11")
+        address = self.internal_deploy(deployer, "causal.a.deploy", receiver)
+        # contract-b counts each delivery with value; its deploy is the first.
+        assert int.from_bytes(read_accounts(self.state)[0][address]["data"][:8], "little") == 1
+        return sender, address
 
     def replay(self):
         from fixture_oracle import decode_state, expected_journey, verify_contents
@@ -237,7 +322,7 @@ class Journey:
         # the exact empty CLI-created identity/config seed. No internal message
         # injection, root edits, private executor or prebuilt WASM is involved.
         assert self.initial_state is not None and self.identities is not None
-        restored = Journey(self.bundle, self.evidence.parent, self.label + "-command-replay")
+        restored = Journey(self.bundle, self.evidence.parent, self.label + "-command-replay", self.source)
         descriptor = os.open(restored.state, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(self.initial_state)
@@ -258,11 +343,10 @@ class Journey:
         }, indent=2))
 
 
-def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
+def run(bundle, evidence, incompatible_state=None, wrong_rustc=None, source=False, deployment=False):
     evidence.mkdir(parents=True, exist_ok=False)
-    manifest = json.loads((bundle / "BUILD-MANIFEST.json").read_bytes())
-    current = manifest["schema"] == "gosh.avm-sdk.release.v2"
-    if current:
+    current = source or json.loads((bundle / "BUILD-MANIFEST.json").read_bytes())["schema"] == "gosh.avm-sdk.release.v2"
+    if current and not source:
         assert incompatible_state is not None, "candidate qualification requires a populated historical state"
         assert wrong_rustc is not None, "candidate qualification requires a real different compiler"
         version = subprocess.run([str(wrong_rustc), "-vV"], capture_output=True, check=True)
@@ -286,7 +370,7 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
         assert rejection.returncode == 2
         assert json.loads(rejection.stdout)["status"] == "error"
         assert incompatible_state.read_bytes() == before
-    version = Journey(bundle, evidence, "version-upgrade")
+    version = Journey(bundle, evidence, "version-upgrade", source)
     initialized = version.run("init", dapp_id="11" * 32)
     owner = initialized["identities"]["package_owner"]
     assert len(owner) == 64 and bytes.fromhex(owner).hex() == owner
@@ -309,7 +393,7 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
             assert b"AVM_EXAMPLE_PACKAGE_OWNER_PUBKEY must be 64 lowercase hex digits" in result.stderr
             assert not (negative / "target/avm/contract.wasm").exists()
     artifacts, admission = {}, {}
-    for example in ("contract-a-v1", "contract-a-v2", "contract-b", "contract-batch-patch"):
+    for example in ("contract-a-v1", "contract-a-v2", "contract-b", "contract-batch-patch", "wallet"):
         root = bundle / "examples" / example
         env = os.environ.copy()
         if current and example == "contract-a-v1":
@@ -319,25 +403,38 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
         (evidence / f"{example}-build.stderr").write_bytes(process.stderr)
         assert process.returncode == 0, process.stderr.decode()
         directory = root / "target/avm"
-        assert sorted(p.name for p in directory.iterdir()) == ["contract.acab", "contract.descriptor", "contract.wasm"]
-        values = {p.name: p.read_bytes() for p in directory.iterdir()}
+        names = ["contract.acab", "contract.descriptor", "contract.wasm"]
+        assert sorted(p.name for p in directory.iterdir()) == sorted(names + (["NOT-FOR-DEPLOYMENT"] if source and not deployment else []))
+        if source and not deployment:
+            assert "artifact_purpose: memory-test-only" in (root / "target/avm-build-provenance.txt").read_text()
+        elif current:
+            assert "artifact_purpose: deployment" in (root / "target/avm-build-provenance.txt").read_text()
+        values = {name: (directory / name).read_bytes() for name in names}
         expected = [("contract.wasm", blake3(values["contract.wasm"])),
                     ("contract.acab", blake3(b"AVM_ABI" + values["contract.acab"])),
                     ("contract.descriptor", blake3(values["contract.descriptor"]))]
         assert process.stdout.decode().splitlines() == [f"{name} {digest.hex()}" for name, digest in expected]
         assert values["contract.wasm"][:8] == b"\0asm\1\0\0\0"
         assert values["contract.acab"][:4] == b"ACAB"
-        assert len(values["contract.descriptor"]) == 66
+        # A trailing u32 owner_key_offset follows the 66 fixed descriptor bytes.
+        assert len(values["contract.descriptor"]) == (70 if example.startswith("contract-a") or example == "wallet" else 66)
         artifacts[example] = {name: sha(data) for name, data in values.items()}
-        admission[example] = wasm_facts(values["contract.wasm"], example == "contract-batch-patch")
+        maximum = fixture_memory_maximum(root, source and not deployment)
+        # Byte 0 of the descriptor is the execution mode; AccountBatch (1) code
+        # must also export process_batch.
+        admission[example] = wasm_facts(values["contract.wasm"], values["contract.descriptor"][0] == 1, maximum)
     assert artifacts["contract-a-v1"]["contract.acab"] == artifacts["contract-a-v2"]["contract.acab"]
     assert artifacts["contract-a-v1"]["contract.descriptor"] == artifacts["contract-a-v2"]["contract.descriptor"]
     assert artifacts["contract-a-v1"]["contract.wasm"] != artifacts["contract-a-v2"]["contract.wasm"]
     (evidence / "artifacts.json").write_text(json.dumps(artifacts, indent=2))
     (evidence / "admission.json").write_text(json.dumps(admission, indent=2))
 
-    address = version.deploy("contract-a-v1")
-    call = version.call(address, "causal.a.version")
+    # The package owner deploys the account as its owner: an external call
+    # is admitted only under the owner key the account keeps in its data, and
+    # the code upgrade of contract-a-v1 also requires the package owner.
+    address = version.deploy("contract-a-v1", owner_id=owner)
+    assert read_accounts(version.state)[0][address]["data"][72:] == bytes.fromhex(owner)
+    call = version.call(address, "causal.a.version", identity="package-owner")
     assert bytes.fromhex(call["raw_state"])[16] == 1
     assert bytes.fromhex(call["raw_executor_output"])[:4] == b"ACMO"
     assert u32(bytes.fromhex(call["raw_executor_output"]), 4) == 0
@@ -346,9 +443,9 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
     # FUEL exhaustion remains a separate status-31 failure-flow assertion below.
     before_unpaid = version.state.read_bytes()
     unpaid = version.run("call", expected=2, address=address, method="causal.a.version",
-                         args_json="null", identity="user", extra_currencies="",
+                         args_json="null", identity="package-owner", extra_currencies="",
                          **version.timing(fee=0))
-    assert unpaid["error"] == "call rejected canonical operation: local call charge failed: RouteRequiresFee", unpaid
+    assert unpaid["error"] == "call rejected canonical operation: cannot pay the external: RouteRequiresFee", unpaid
     assert version.state.read_bytes() == before_unpaid, "unpaid external call must not publish effects"
     upgraded = version.deploy("contract-a-v2", command="publish-version")
     selected = read_accounts(version.state)[0][upgraded]["selected_code_id"]
@@ -358,13 +455,18 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
     rejected = version.run("upgrade", expected=2, address=address, selected_code_id=selected,
                 migration_payload_hex=b"avm-a-v2-migrate-state!!".hex(),
                 identity="user", **version.timing())
-    assert "did not switch" in rejected["error"]
+    assert "AccountKeyNotAllowed" in rejected["error"], rejected
     assert read_accounts(version.state)[0][address]["data"] == before
     assert read_accounts(version.state)[0][address]["selected_code_id"] == before_selection
     rejected = version.run("upgrade", expected=2, address=address, selected_code_id=selected,
                 migration_payload_hex=b"avm-a-v2-migrate-state!?".hex(),
                 identity="package-owner", **version.timing())
-    assert "did not switch" in rejected["error"]
+    if current:
+        # The old contract rejects this migration payload with its status 1004;
+        # the stand reports a contract status as the node does.
+        assert rejected["error"] == "execution_failed" and rejected["status_code"] == 1004, rejected
+    else:
+        assert "did not switch" in rejected["error"]
     assert read_accounts(version.state)[0][address]["data"] == before
     assert read_accounts(version.state)[0][address]["selected_code_id"] == before_selection
     upgrade = version.run("upgrade", expected=0 if current else 2, address=address, selected_code_id=selected,
@@ -372,7 +474,7 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
                 identity="package-owner", **version.timing())
     if current:
         assert read_accounts(version.state)[0][address]["selected_code_id"] == selected
-        assert bytes.fromhex(version.call(address, "causal.a.version")["raw_state"])[16] == 2
+        assert bytes.fromhex(version.call(address, "causal.a.version", identity="package-owner")["raw_state"])[16] == 2
     else:
         # The immutable historical example authorizes only its fixed fixture
         # owner. Its public CLI generates a different key; record that defect,
@@ -380,24 +482,24 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
         assert "did not switch" in upgrade["error"]
         assert read_accounts(version.state)[0][address]["data"] == before
         assert read_accounts(version.state)[0][address]["selected_code_id"] == before_selection
-        assert bytes.fromhex(version.call(address, "causal.a.version")["raw_state"])[16] == 1
+        assert bytes.fromhex(version.call(address, "causal.a.version", identity="package-owner")["raw_state"])[16] == 1
     version.replay()
 
     for destination_example, callback in [("contract-b", True), ("contract-batch-patch", False)]:
-        journey = Journey(bundle, evidence, destination_example)
+        journey = Journey(bundle, evidence, destination_example, source)
         journey.run("init", dapp_id="11" * 32)
-        sender = journey.deploy("contract-a-v1")
-        receiver = journey.deploy(destination_example, command="publish-version")
+        sender, receiver = journey.application(destination_example)
         ring_before = read_accounts(journey.state)[1]
         events_before = journey.run("events")["events"]
         method = "causal.b.receive" if callback else "causal.batch.patch"
         body = bytes.fromhex(receiver.replace(":", "")) + blake3(method.encode())[:8]
         body += blake3(b"causal.a.callback")[:8] if callback else bytes(8)
-        journey.call(sender, "causal.a.forward", "0x" + body.hex(), extra_currencies="0:100,7:40")
+        journey.call(sender, "causal.a.forward", "0x" + body.hex())
         accounts, ring = read_accounts(journey.state)
         state = accounts[receiver]["data"]
         if callback:
-            assert int.from_bytes(state[:8], "little") == 1
+            # The deploy from contract-a-v2 was the first delivery with value; the forward is the second.
+            assert int.from_bytes(state[:8], "little") == 2
             sender_state = accounts[sender]["data"]
             assert int.from_bytes(sender_state[8:16], "little") == 1, "requested callback was not delivered"
             assert u32(sender_state, 16) == 0 and u32(sender_state, 20) == 16
@@ -410,8 +512,10 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
             assert len(state) == 65540 and u32(state, 0) == 65536
             assert int.from_bytes(state[4:12], "little") == 1
             assert state[12:] == bytes(65528)
-            failed = journey.call(receiver, "causal.batch.patch")
-            assert u32(bytes.fromhex(failed["raw_executor_output"]), 4) == 1401
+            # The receiver declares no owner key, so it admits no external call.
+            failed = journey.run("call", expected=2, address=receiver, method="causal.batch.patch",
+                                 args_json="null", identity="user", extra_currencies="", **journey.timing())
+            assert "AccountKeyNotAllowed" in failed["error"], failed
             assert read_accounts(journey.state)[0][receiver]["data"] == state
         journey.replay()
 
@@ -428,21 +532,21 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
     assert built.returncode == 0, built.stderr.decode()
     failure_wasm = (negative / "target/avm/contract.wasm").read_bytes()
     assert sha(failure_wasm) != artifacts["contract-b"]["contract.wasm"]
-    wasm_facts(failure_wasm, False)
+    failure_maximum = fixture_memory_maximum(negative, source and not deployment)
+    wasm_facts(failure_wasm, False, failure_maximum)
     (evidence / "failure-artifacts.json").write_text(json.dumps({p.name: sha(p.read_bytes()) for p in (negative / "target/avm").iterdir()}, indent=2))
     for label, method, handler, status in [
         ("trap", "causal.b.drain", (0xc2c6c51bc610249d).to_bytes(8, "little"), 30),
         ("out-of-fuel", "causal.b.drain", blake3(b"causal.a.version")[:8], 31),
         ("invalid-event", "causal.b.receive", (0xc2c6c51bc610249d).to_bytes(8, "little"), 44),
     ]:
-        journey = Journey(bundle, evidence, label)
+        journey = Journey(bundle, evidence, label, source)
         journey.run("init", dapp_id="11" * 32)
-        sender = journey.deploy("contract-a-v1")
-        receiver = journey.deploy("contract-b-failure", command="publish-version")
+        sender, receiver = journey.application("contract-b-failure")
         before_accounts, before_ring, before_wires = read_state(journey.state)
         before_events = journey.run("events")["events"]
         body = bytes.fromhex(receiver.replace(":", "")) + blake3(method.encode())[:8] + handler
-        called = journey.call(sender, "causal.a.forward", "0x" + body.hex(), extra_currencies="0:100,7:40")
+        called = journey.call(sender, "causal.a.forward", "0x" + body.hex())
         assert u32(bytes.fromhex(called["raw_executor_output"]), 4) == 0
         accounts, ring, wires = read_state(journey.state)
         assert len(wires) == len(before_wires) + 3
@@ -459,11 +563,12 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
         assert callback[276:] == bytes(4) + (37).to_bytes(16, "little") + (7).to_bytes(4, "little") + (11).to_bytes(16, "little")
         assert accounts[receiver]["data"] == before_accounts[receiver]["data"]
         assert accounts[receiver]["selected_code_id"] == before_accounts[receiver]["selected_code_id"]
-        assert accounts[sender]["data"] == (1).to_bytes(8, "little") + bytes(64)
+        # The sender's data ends with its owner key, the user's key.
+        assert accounts[sender]["data"] == (1).to_bytes(8, "little") + bytes(64) + bytes.fromhex(journey.identities["user"])
         assert ring == before_ring and journey.run("events")["events"] == before_events
         journey.replay()
 
-    invalid = Journey(bundle, evidence, "invalid-profile")
+    invalid = Journey(bundle, evidence, "invalid-profile", source)
     invalid.profile = invalid.evidence / "invalid.v1"
     invalid.profile.write_bytes((bundle / "profiles/wasmtime-release-profile.v1").read_bytes() + b"unapproved=true\n")
     # Current init is allowed to reject early; if it accepts, actual deploy must reject.
@@ -484,14 +589,14 @@ def run(bundle, evidence, incompatible_state=None, wrong_rustc=None):
     else:
         assert process.returncode == 2
     (evidence / "passed.json").write_text(json.dumps({
-        "passed": True, "bundle": str(bundle), "authorized_upgrade_passed": current,
+        "passed": True, "bundle": str(bundle), "source_contract_tests": source, "authorized_upgrade_passed": current,
         "historical_limitations": [] if current else [
             "Fixed example owner differs from the public CLI-generated owner; upgrade rejection was verified."
         ],
         "internal_event_reads": {
-            "capability": "UNSUPPORTED_IN_REVIEWED_ABI",
-            "package_execution": "NOT_EXECUTED_THROUGH_PUBLIC_PACKAGE", "passed": None,
-            "reason": "Current guest OutboundIntent wire has no read-request field; external inputs forbid it. Source block-start visibility/burn/fallback and injection-rejection assertions remain mandatory. Packaged event coverage is emission/listing only.",
+            "capability": "DECLARED_ON_OUTBOUND_MESSAGES",
+            "package_execution": "NOT_EXECUTED_IN_PACKAGED_LIFECYCLE", "passed": None,
+            "reason": "Packaged lifecycle event coverage is emission/listing only. Declared reads run in examples/internal-event-reads/reads.sh (gate sdk-internal-event-reads); external inputs carry no reads.",
         },
     }, indent=2))
 
@@ -502,5 +607,8 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--incompatible-state", type=Path)
     parser.add_argument("--wrong-rustc", type=Path)
+    parser.add_argument("--source", action="store_true", help="Run source contract scenarios with explicitly marked test artifacts")
+    parser.add_argument("--source-deployment", action="store_true", help="Run source scenarios with deployable measured resource limits")
     arguments = parser.parse_args()
-    run(arguments.bundle.resolve(), arguments.evidence.resolve(), arguments.incompatible_state, arguments.wrong_rustc)
+    run(arguments.bundle.resolve(), arguments.evidence.resolve(), arguments.incompatible_state, arguments.wrong_rustc,
+        arguments.source or arguments.source_deployment, arguments.source_deployment)

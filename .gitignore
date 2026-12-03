@@ -5,5 +5,6 @@
 *.state
 *.state.lock
 
+# Python bytecode is not release source.
 __pycache__/
-*.pyc
+*.py[cod]

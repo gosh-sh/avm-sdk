@@ -55,6 +55,7 @@ def payload():
     files = {
         "bin/avm-contract-build": b"builder fixture\n",
         "bin/avm-local-stand": b"stand fixture\n",
+        "scripts/avm-local-stand.sh": b"#!/bin/sh\necho stand command fixture\n",
         "profiles/wasmtime-release-profile.v1": profile,
         "provenance/runtime.Cargo.lock": lock,
         "LICENSE.md": b"SDK MIT license fixture\n",
@@ -70,7 +71,7 @@ def payload():
     }]}})
     features = next(line.split(b"=", 1)[1].decode().split(",") for line in profile.splitlines()
                     if line.startswith(b"wasmtime_required_features="))
-    engine_id = "registry+https://github.com/rust-lang/crates.io-index#wasmtime@36.0.12"
+    engine_id = "registry+https://github.com/rust-lang/crates.io-index#wasmtime@48.0.8"
     engine = {"package_id": engine_id, "features": features,
               "scope": "Inert independent regression fixture; no compiler executed"}
     files["provenance/cargo-artifacts.jsonl"] = json_bytes({
@@ -151,7 +152,8 @@ class IntegrityTests(unittest.TestCase):
         archive, checksum = write_archive(self.root)
         installed = self.install(archive, checksum)
         self.assertEqual((self.sdk_home / "current").resolve(), installed.resolve())
-        self.assertEqual((self.bin_dir / "avm-local-stand").read_bytes(), b"stand fixture\n")
+        self.assertEqual((self.bin_dir / "avm-local-stand").read_bytes(), b"#!/bin/sh\necho stand command fixture\n")
+        self.assertEqual((self.bin_dir / "avm-contract-build").read_bytes(), b"builder fixture\n")
         before = {path.relative_to(installed): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
                   for path in installed.rglob("*") if path.is_file()}
         for name in release.BINARIES:
@@ -161,6 +163,16 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(self.install(archive, checksum), installed)
             self.assertEqual({path.relative_to(installed): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
                               for path in installed.rglob("*") if path.is_file()}, before)
+
+    def test_install_moves_an_earlier_stand_link_to_the_stand_command(self):
+        archive, checksum = write_archive(self.root)
+        self.bin_dir.mkdir()
+        current = self.sdk_home / "current"
+        for name in release.BINARIES:
+            (self.bin_dir / name).symlink_to(current / "bin" / name)
+        self.install(archive, checksum)
+        self.assertEqual((self.bin_dir / "avm-local-stand").readlink(), current / "scripts/avm-local-stand.sh")
+        self.assertEqual((self.bin_dir / "avm-contract-build").readlink(), current / "bin/avm-contract-build")
 
     def test_reinstall_reports_lost_execute_permissions_without_activation(self):
         files = payload()
@@ -392,6 +404,20 @@ class IntegrityTests(unittest.TestCase):
                 self.assertFalse((self.sdk_home / "releases" / TAG).exists())
                 self.assertEqual(list(self.bin_dir.iterdir()), [unrelated])
                 self.assertEqual(unrelated.read_bytes(), b"unrelated command")
+
+    def test_published_wasmtime36_profile_grammar_remains_verifiable_but_not_mixable(self):
+        current = PROFILE.read_bytes()
+        historical = current.replace(b"instance_pre_abi_revision=2", b"instance_pre_abi_revision=1").replace(b"fuel_semantics_revision=5", b"fuel_semantics_revision=4")
+        marker = b"instance_pre_abi_revision=1\n"
+        legacy = historical[:historical.index(marker) + len(marker)].replace(
+            b"wasm_component_model_more_async_builtins=", b"wasm_component_model_async_builtins=")
+        # Published Wasmtime 36 bundles size memory by the limit, not by memory class.
+        legacy = legacy.replace(b"=selected_memory_class_bytes", b"=config.wasm.memory_limit_bytes")
+        self.assertEqual(len(release.parse_profile(legacy)), 80)
+        for label, mixed in {"legacy-plus-new": legacy + b"collector=null\n",
+                             "new-plus-legacy": current + b"wasm_component_model_async_builtins=false\n"}.items():
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "profile fields"):
+                release.parse_profile(mixed)
 
     def test_receipt_cannot_reuse_another_cargo_artifact_log(self):
         files = payload()

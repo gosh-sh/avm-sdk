@@ -49,6 +49,8 @@ target = output / "examples/deploy-callback-repro"
 target.mkdir(parents=True)
 for name in ("Cargo.toml", "Cargo.lock", "avm-contract.toml"):
     shutil.copy2(example / name, target / name)
+if (example / "avm-memory.json").is_file():
+    shutil.copy2(example / "avm-memory.json", target / "avm-memory.json")
 shutil.copytree(example / "src", target / "src")
 PY
 here="${work}/source/examples/deploy-callback-repro"
@@ -93,7 +95,7 @@ call() {
   local state="$1" address="$2" method="$3" args="$4" receipt="$5"
   tick
   run "$state" call --address "$address" --method "$method" --args-json "$args" \
-    --identity developer --extra-currencies '' "${timestamps[@]}" >"$receipt"
+    --identity user --extra-currencies '' "${timestamps[@]}" >"$receipt"
   [[ "$(jq -r '.raw_executor_output[8:16]' "$receipt")" == 00000000 ]] ||
     fail "$method returned a non-zero status"
 }
@@ -133,8 +135,12 @@ package_id="$(jq -r '.registry_entries[] | select(.key | startswith("01")) | .ke
 capture="${work}/capture.state"
 cp "$base" "$capture"
 cli_deploy "$capture" 6368696c64 --package-id "$package_id" --selected-code-id "$selected_code_id"
-child="$deployed"
-read_state "$capture" "$child"
+# That external deploy makes the capture account the first contract of its own
+# DApp. The parent's internal deploys of the same body stay in the parent's
+# DApp: the same account id with the parent's DApp id.
+external_child="$deployed"
+child="${parent%%:*}:${deployed#*:}"
+read_state "$capture" "$external_child"
 captured="$hex"
 init_method_le="$(slice "$captured" 40 48)"
 body_len=$((16#$(slice "$captured" 48 52 | fold -w2 | tac | tr -d '\n')))
@@ -142,10 +148,10 @@ body_len=$((16#$(slice "$captured" 48 52 | fold -w2 | tac | tr -d '\n')))
 deploy_body="$(slice "$captured" 64 $((64 + body_len)))"
 [[ "$deploy_body" == 41434450* ]] || fail "captured init body is not ACDP"
 
-# Positive control: ordinary call to the existing child with a callback request.
+# Positive control: ordinary call to the existing capture account with a callback request.
 control="${work}/control.state"
 cp "$capture" "$control"
-call "$control" "$parent" repro.forward "$(forward_args "$child" "$ping_method_le" 01 "")" \
+call "$control" "$parent" repro.forward "$(forward_args "$external_child" "$ping_method_le" 01 "")" \
   "${work}/control.json"
 read_state "$control" "$parent"
 control_parent="$hex"
@@ -153,6 +159,23 @@ control_parent="$hex"
 [[ "$(slice "$control_parent" 3 4)" == 01 ]] || fail "control callback count"
 echo "ordinary call, callback request 01: parent phase $(slice "$control_parent" 0 1)," \
   "callback status $(slice "$control_parent" 4 8)"
+
+# The parent forwards the largest body the network allows, with a callback
+# request: the external body is max_body_size (65,536 bytes), 77 of them the
+# length prefix and the forward header. One byte more is rejected at ingress.
+largest="${work}/largest-body.state"
+cp "$capture" "$largest"
+largest_args="$(forward_args "$external_child" "$ping_method_le" 01 "$(printf "%0$((2 * 65459))d" 0)")"
+call "$largest" "$parent" repro.forward "$largest_args" "${work}/largest-body.json"
+read_state "$largest" "$parent"
+[[ "$(slice "$hex" 0 1)" == 02 && "$(slice "$hex" 3 4)" == 01 ]] || fail "largest body callback"
+[[ "$(slice "$hex" 4 8)" == 00000000 ]] || fail "largest body delivery status"
+tick
+run "$largest" call --address "$parent" --method repro.forward --args-json "${largest_args%\"}00\"" \
+  --identity user --extra-currencies '' "${timestamps[@]}" >"${work}/oversized-body.json" 2>/dev/null || true
+jq -r .error "${work}/oversized-body.json" | grep -q "exceeds the configured canonical byte limit" ||
+  fail "a body one byte over max_body_size was not rejected at ingress"
+echo "largest body: 65459 bytes forwarded and delivered with a callback, one byte more rejected at ingress"
 
 # Same parent forwards the captured deploy body, with and without a callback request.
 for request_callback in 00 01; do
@@ -187,19 +210,24 @@ fi
 
 # Real deploy-precheck failures must retain the parent's forwarding transition,
 # return its 17 SHELL, and never execute init or mutate the target. An ordinary
-# callback control cannot establish any of these assertions.
+# callback control cannot establish any of these assertions. The malformed
+# deploy is the captured body with a non-zero reserved field: the sender's
+# output accepts it as a deploy over committed code, and the receiver rejects
+# it. A body that starts with ACDP but lacks the full deploy header is not a
+# deploy failure: the sender's own call fails with status 44.
 for failure in active malformed wrong-address; do
   for request_callback in 00 01; do
     rejected="${work}/deploy-${failure}-${request_callback}.state"
     target="$child"
     body="$deploy_body"
     if [[ "$failure" == active ]]; then
-      cp "$capture" "$rejected"
+      # The deploy without a callback request above left the child active.
+      cp "${work}/deploy-00.state" "$rejected"
     else
       cp "$base" "$rejected"
-      if [[ "$failure" == malformed ]]; then body=41434450; fi
+      if [[ "$failure" == malformed ]]; then body="${deploy_body:0:12}0100${deploy_body:16}"; fi
       if [[ "$failure" == wrong-address ]]; then
-        target="${dapp_id}:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        target="${parent%%:*}:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
       fi
       run "$rejected" fund-user --address "$target" --shells 10000000 >/dev/null
     fi
@@ -233,3 +261,48 @@ for failure in active malformed wrong-address; do
   done
 done
 echo "PASS: deploy precheck failures deliver requested status 63 callbacks or no-handler refunds"
+
+# Ordinary calls in the same DApp and across DApps, to a receiver that succeeds
+# or rejects with status 1505, with and without a callback request. A requested
+# callback returns the unused part of the 1000 SHELL cross-DApp reserve
+# (docs/fuel-and-fees.md). The same-DApp child is created by an internal deploy
+# from the parent; the remote one is the externally deployed capture account,
+# the first contract of its own DApp.
+remote="$external_child"
+routes="${work}/routes.state"
+cp "$capture" "$routes"
+run "$routes" fund-user --address "$child" --shells 10000000 >/dev/null
+call "$routes" "$parent" repro.forward \
+  "$(forward_args "$child" "$init_method_le" 01 "$deploy_body")" "${work}/child-deploy.json"
+has_account "$routes" "$child" || fail "same-DApp child was not created"
+for destination in "$child" "$remote"; do
+  route=same-dapp
+  [[ "$destination" == "$child" ]] || route=cross-dapp
+  for method_le in "$ping_method_le" 7b00000000000000; do
+    expected_status=00000000
+    [[ "$method_le" == "$ping_method_le" ]] || expected_status=e1050000
+    for request_callback in 00 01; do
+      scenario="${work}/${route}-${method_le}-${request_callback}.state"
+      cp "$routes" "$scenario"
+      read_state "$scenario" "$parent"
+      callbacks_before=$((16#$(slice "$hex" 3 4)))
+      call "$scenario" "$parent" repro.forward \
+        "$(forward_args "$destination" "$method_le" "$request_callback" "")" \
+        "${work}/${route}-${method_le}-${request_callback}.json"
+      read_state "$scenario" "$parent"
+      [[ $((16#$(slice "$hex" 3 4))) == $((callbacks_before + 10#$request_callback)) ]] ||
+        fail "${route} callback count"
+      if [[ "$request_callback" == 01 ]]; then
+        [[ "$(slice "$hex" 4 8)" == "$expected_status" ]] || fail "${route} callback status"
+        if [[ "$route" == cross-dapp ]]; then
+          [[ "$(slice "$hex" 56 64)" != 0000000000000000 ]] ||
+            fail "cross-DApp callback did not return the unused reserve"
+        fi
+      fi
+      run "$scenario" inspect | jq -e '.queue.message_count == 0' >/dev/null || fail "${route} queue not empty"
+      run "$scenario" replay | jq -e '.status == "ok"' >/dev/null || fail "${route} replay"
+      echo "${route} call, status ${expected_status}, callback ${request_callback}: committed, queue empty, replay ok"
+    done
+  done
+done
+echo "PASS: same-DApp and cross-DApp calls commit with and without callbacks"

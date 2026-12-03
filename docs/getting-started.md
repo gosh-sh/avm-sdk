@@ -1,8 +1,8 @@
 # Getting Started
 
-These instructions describe SDK 0.4.0 and Core-WASM V2. Use its matching
-builder, local stand and profile bundle. SDK 0.3.0 retains its earlier
-compiler/profile; follow the documentation inside each installed release.
+These instructions describe SDK 0.6.8 and Core-WASM V2. Use its matching
+builder, local stand and profile bundle. Earlier releases retain their own
+compilers/profiles; follow the documentation inside each installed release.
 A [local bundle](releases.md#install-a-prepared-local-bundle) can also be
 verified and installed directly.
 
@@ -22,25 +22,24 @@ The installer places the selected release under
 export PATH="${HOME}/.local/bin:${PATH}"
 ```
 
-Choose the matching immutable `RELEASE_TAG` from the SDK 0.4.0 release page.
+Choose the matching immutable `RELEASE_TAG` from the SDK 0.6.8 release page.
 An unqualified install command selects the latest published release.
 
 ## Initialize The Stand
 
 Every command uses the same state and Wasmtime profile paths. Command output is
 JSON. `init` generates fresh random developer, package-owner, and user identities
-for this state. The example below uses a single DApp.
+for this state. Each deploy below is an external deploy: it creates the first
+contract of a new DApp, whose DApp id is the account id of the contract.
 
 ```bash
 export AVM_SDK_HOME="${AVM_SDK_HOME:-$HOME/.local/share/avm-sdk}"
 export AVM_STATE="${PWD}/developer.state"
 export AVM_PROFILE="${AVM_SDK_HOME}/current/profiles/wasmtime-release-profile.v1"
-export DAPP_ID="1111111111111111111111111111111111111111111111111111111111111111"
 
 avm-local-stand init \
   --state "$AVM_STATE" \
-  --wasmtime-profile "$AVM_PROFILE" \
-  --dapp-id "$DAPP_ID" > init.json
+  --wasmtime-profile "$AVM_PROFILE" > init.json
 ```
 
 `init.json` returns public identities. The owner-private state file also retains
@@ -48,6 +47,11 @@ their signing keys; keep it private. Reinitializing a fresh state creates new
 identities, so rebuild contract A for its new package owner when testing upgrades.
 
 ## Build A Contract
+
+Each example records its tested stack, ABI arena and peak memory in
+`avm-memory.json`. Deployment builds use those resources unless explicitly
+overridden in `avm-contract.toml` or, for the arena, in the export macro.
+Read [contract memory](contract-memory.md) before repeating or extending tests.
 
 Copy an example inside this checkout before modifying it so its relative SDK
 dependency remains valid. The build command compiles the contract twice,
@@ -68,8 +72,8 @@ env RUSTUP_TOOLCHAIN=1.99.1 \
 ```
 
 The per-command environment selects the guest compiler even when the calling
-shell or native Cargo test uses Rust 1.93.0. Native runtime tools retain their
-separate 1.93.0 build identity. The builder rejects a different guest compiler,
+shell or native Cargo test uses Rust 1.98.0. Native runtime tools retain their
+separate 1.98.0 build identity. The builder rejects a different guest compiler,
 Cargo version or compiler wrapper before compilation.
 
 Artifacts:
@@ -77,6 +81,11 @@ Artifacts:
 - `contract.wasm`: executable WASM;
 - `contract.acab`: canonical ABI bytes;
 - `contract.descriptor`: canonical code descriptor.
+
+Contract A keeps its owner key after its 72 contract bytes
+(`owner_key_offset = 72`) and writes the deploy's `owner_id` there in `init`;
+only that key signs its external calls. See
+[owner key and external calls](owner-key-and-external-calls.md).
 
 Contract A accepts `AVM_EXAMPLE_PACKAGE_OWNER_PUBKEY` only as 64 lowercase hex
 digits at compile time. This public key becomes part of the WASM and determines
@@ -89,7 +98,8 @@ already deployed contract.
 
 Use explicit logical timestamps. The stand does not read wall-clock time. A
 deployment address is derived from the package, owner, salt, and initialization
-data. The first unfunded attempt is intentionally side-effect free and returns
+data. The commands below deploy contract A with the package owner as its owner,
+so that the same key signs its calls and its upgrade. The first unfunded attempt is intentionally side-effect free and returns
 that exact address as a structured precondition.
 
 ```bash
@@ -104,6 +114,7 @@ avm-local-stand deploy \
   --descriptor "$ARTIFACTS/contract.descriptor" \
   --salt-hex 646576656c6f706572 \
   --init-json null \
+  --owner-id "$AVM_EXAMPLE_PACKAGE_OWNER_PUBKEY" \
   --block-time 1800000000 \
   --created-at 1800000000 \
   --expire-at 1800003600 \
@@ -129,6 +140,7 @@ avm-local-stand deploy \
   --descriptor "$ARTIFACTS/contract.descriptor" \
   --salt-hex 646576656c6f706572 \
   --init-json null \
+  --owner-id "$AVM_EXAMPLE_PACKAGE_OWNER_PUBKEY" \
   --block-time 1800000000 \
   --created-at 1800000000 \
   --expire-at 1800003600 \
@@ -147,7 +159,7 @@ avm-local-stand call \
   --address "$CONTRACT_ADDRESS" \
   --method causal.a.version \
   --args-json null \
-  --identity user \
+  --identity package-owner \
   --extra-currencies '' \
   --block-time 1800000010 \
   --created-at 1800000009 \
@@ -160,13 +172,24 @@ avm-local-stand inspect \
 ```
 
 Method names and JSON arguments must match the selected contract ABI. See each
-example's `avm-contract.toml`.
+example's `avm-contract.toml`. A call under another identity is rejected with
+`AccountKeyNotAllowed` and changes nothing.
 
 The `--fuel-fee-shells` value is a reserve of ordinary SHELL for chargeable
 execution, not a separate currency or account balance. Same-DApp messages can
 execute without a SHELL charge while their source and destination remain in the
 same active routing partition. See [FUEL And SHELL](fuel-and-fees.md) before
 choosing reserves for internal messages.
+
+## Use A Network
+
+The same artifacts deploy to a network node with `avm-local-stand
+network-deploy`, and the owner key calls the contract with `network-call`.
+Both sign with key files and need the node's HTTP API URL; see
+[contract deploy](contract-deploy.md#deploy-on-a-network) and
+[owner key and external calls](owner-key-and-external-calls.md#call-a-contract-on-a-network).
+[From the local stand to a network](network.md) walks through the steps and
+says what you can read back from a network.
 
 ## Upgrade And Replay
 

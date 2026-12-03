@@ -17,32 +17,37 @@ impl Contract for RevenueVault {
 }
 
 fn initialize(input: MessageInput<'_>) -> HubResult<MessageOutput> {
-    let config = Config::decode(input.deploy().map_err(|_| E_ARGS)?.init_data())?;
-    let Caller::External(actor) = input.caller else {
-        return Err(E_AUTH);
-    };
-    config.signer(actor)?;
+    // Deploy is permissionless: the configuration, governance wallets included,
+    // is part of init_data and so of the account address.
+    let init_data = input.deploy().map_err(|_| E_ARGS)?.init_data();
+    let config = Config::decode_init(init_data, input.destination.dapp_id)?;
     if !input.state.is_empty()
-        || config.members[..usize::from(config.count)].iter().any(|m| {
-            m.destination == input.destination || m.destination.dapp_id != input.destination.dapp_id
-        })
+        || config.members[..usize::from(config.count)]
+            .iter()
+            .any(|m| m.destination == input.destination)
     {
         return Err(E_ARGS);
     }
     zero_value(&input)?;
-    finish(State::new(config), "hub.created", 255, 0)
+    let mut state = State::new(config);
+    state.origin_time = input.context.block_time;
+    finish(state, "hub.created", 255, 0)
 }
 
 fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
     let mut s = State::decode(input.state)?;
+    let elapsed = u64::from(input.context.block_time.saturating_sub(s.origin_time));
     if input.message.is_callback() {
         return callback(input, s);
     }
-    let Caller::External(actor) = input.caller else {
-        return Err(E_AUTH);
-    };
+    // Members and governance act from their wallets; value arrives only on
+    // internal messages. Deposits, top-ups, status and execution accept any caller.
     let method = input.message.method_id();
     let body = input.message.body();
+    // A contract reaches the callback handler only by a native callback.
+    if method == ids::CALLBACK && matches!(input.caller, Caller::Internal(_)) {
+        return Err(E_AUTH);
+    }
     if method == ids::TOPUP {
         no_body(body)?;
         if input.message.extra().is_empty()
@@ -84,7 +89,7 @@ fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
             }
             let i = usize::from(body[0]);
             let member = s.config.members[i];
-            if actor != member.key {
+            if input.caller != Caller::Internal(member.wallet) {
                 return Err(E_AUTH);
             }
             if s.paused {
@@ -124,30 +129,30 @@ fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
             Ok(out)
         }
         ids::PROPOSE => {
-            let signer = s.config.signer(actor)?;
+            let signer = s.config.signer(input.caller)?;
             let (nonce, action, value) = Proposal::decode_body(body)?;
-            if s.proposal.nonce != 0 && input.context.block_time < s.proposal.expires {
+            if s.proposal.nonce != 0 && elapsed < s.proposal.expires {
                 return Err(E_GOVERNANCE);
             }
             if nonce != s.proposal_nonce.checked_add(1).ok_or(E_OVERFLOW)? {
                 return Err(E_GOVERNANCE);
             }
-            let created = input.context.block_time;
-            let ready = created.checked_add(s.config.delay).ok_or(E_OVERFLOW)?;
-            let expires = ready.checked_add(s.config.vote_window).ok_or(E_OVERFLOW)?;
+            let created = elapsed;
+            let ready = created.checked_add(u64::from(s.config.delay)).ok_or(E_OVERFLOW)?;
+            let expires = ready.checked_add(u64::from(s.config.vote_window)).ok_or(E_OVERFLOW)?;
             s.proposal =
                 Proposal { nonce, action, votes: 1 << signer, value, created, ready, expires };
             s.proposal_nonce = nonce;
             finish(s, "hub.proposed", 255, value)
         }
         ids::VOTE => {
-            let signer = s.config.signer(actor)?;
+            let signer = s.config.signer(input.caller)?;
             Proposal::decode_body(body)?;
             if s.proposal.nonce == 0 || body != s.proposal.body() {
                 return Err(E_GOVERNANCE);
             }
-            if input.context.block_time >= s.proposal.expires {
-                return Err(E_EXPIRED);
+            if elapsed >= s.proposal.expires {
+                return finish(s, "hub.expired", 255, snapshot_value(body)?);
             }
             let bit = 1 << signer;
             if s.proposal.votes & bit != 0 {
@@ -164,13 +169,13 @@ fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
             if p.nonce == 0 || u64_at(body, 0)? != p.nonce {
                 return Err(E_GOVERNANCE);
             }
-            if input.context.block_time >= p.expires {
-                return Err(E_EXPIRED);
+            if elapsed >= p.expires {
+                return finish(s, "hub.expired", 255, p.value);
             }
             if p.votes.count_ones() < 2 {
                 return Err(E_QUORUM);
             }
-            if input.context.block_time < p.ready {
+            if elapsed < p.ready {
                 return Err(E_TIMELOCK);
             }
             match p.action {
@@ -268,4 +273,4 @@ fn finish(s: State, name: &str, index: u8, amount: u128) -> HubResult<MessageOut
 }
 
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(RevenueVault, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(RevenueVault);

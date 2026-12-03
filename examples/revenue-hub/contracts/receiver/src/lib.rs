@@ -19,9 +19,11 @@ impl Contract for PayoutReceiver {
     }
 }
 fn initialize(input: MessageInput<'_>) -> HubResult<MessageOutput> {
-    let Caller::External(owner) = input.caller else {
+    // The owner key sits at owner_key_offset 0: the deploy owner_id.
+    let owner = input.deploy().map_err(|_| E_ARGS)?.owner_id();
+    if owner == [0; 32] {
         return Err(E_RECEIVER_AUTH);
-    };
+    }
     let body = input.deploy().map_err(|_| E_ARGS)?.init_data();
     if body.len() != 88
         || body[65..72] != [0; 7]
@@ -31,13 +33,12 @@ fn initialize(input: MessageInput<'_>) -> HubResult<MessageOutput> {
     {
         return Err(E_RECEIVER_ARGS);
     }
-    let audit = address_at(body, 0)?;
+    let mut audit = address_at(body, 0)?;
+    if audit.dapp_id == [0; 32] {
+        audit.dapp_id = input.destination.dapp_id;
+    }
     let fuel = u128_at(body, 72)?;
-    if !nonzero_address(audit)
-        || audit == input.destination
-        || audit.dapp_id != input.destination.dapp_id
-        || fuel == 0
-    {
+    if !nonzero_address(audit) || audit == input.destination || fuel == 0 {
         return Err(E_RECEIVER_ARGS);
     }
     let mut b = vec![0; STATE_BYTES];
@@ -84,10 +85,7 @@ fn process(input: MessageInput<'_>) -> HubResult<MessageOutput> {
                 return Err(E_RECEIVER_ARGS);
             }
             let vault = address_at(body, 0)?;
-            if !nonzero_address(vault)
-                || vault == input.destination
-                || vault.dapp_id != input.destination.dapp_id
-            {
+            if !nonzero_address(vault) || vault == input.destination {
                 return Err(E_RECEIVER_ARGS);
             }
             put_address(&mut next, 96, vault);
@@ -152,4 +150,4 @@ pub fn vault_address(b: &[u8]) -> HubResult<AccountAddress> {
 }
 
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(PayoutReceiver, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(PayoutReceiver);
