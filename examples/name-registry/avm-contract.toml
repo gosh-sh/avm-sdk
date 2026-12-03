@@ -1,0 +1,158 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "name_registry_state"
+len = 1288
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "name_registry_name_and_address"
+len = 96
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "name_registry_name"
+len = 32
+
+[[abi.types]]
+id = 4
+kind = "fixed_bytes"
+name = "name_registry_address"
+len = 64
+
+[[abi.methods]]
+name = "registry.register"
+input_type_id = 2
+
+[[abi.methods]]
+name = "registry.set_target"
+input_type_id = 2
+
+[[abi.methods]]
+name = "registry.transfer"
+input_type_id = 2
+
+[[abi.methods]]
+name = "registry.release"
+input_type_id = 3
+
+[[abi.events]]
+name = "registry.registered"
+
+[[abi.events.fields]]
+id = 1
+type_id = 3
+name = "name"
+
+[[abi.events.fields]]
+id = 2
+type_id = 4
+name = "owner"
+
+[[abi.events.fields]]
+id = 3
+type_id = 4
+name = "target"
+
+[[abi.events]]
+name = "registry.target_set"
+
+[[abi.events.fields]]
+id = 1
+type_id = 3
+name = "name"
+
+[[abi.events.fields]]
+id = 2
+type_id = 4
+name = "owner"
+
+[[abi.events.fields]]
+id = 3
+type_id = 4
+name = "target"
+
+[[abi.events]]
+name = "registry.transferred"
+
+[[abi.events.fields]]
+id = 1
+type_id = 4
+name = "from"
+
+[[abi.events.fields]]
+id = 2
+type_id = 3
+name = "name"
+
+[[abi.events.fields]]
+id = 3
+type_id = 4
+name = "to"
+
+[[abi.events]]
+name = "registry.released"
+
+[[abi.events.fields]]
+id = 1
+type_id = 3
+name = "name"
+
+[[abi.events.fields]]
+id = 2
+type_id = 4
+name = "owner"
+
+[[abi.errors]]
+status_code = 1400
+name = "internal_caller_required"
+message = "registry calls must be internal messages from the owner's wallet"
+
+[[abi.errors]]
+status_code = 1401
+name = "invalid_args"
+message = "arguments are a valid 32-byte name (lowercase a-z, 0-9, inner hyphens, zero padded), plus a nonzero 64-byte address where the method takes one"
+
+[[abi.errors]]
+status_code = 1402
+name = "invalid_registry_state"
+message = "registry state is malformed or not in canonical form"
+
+[[abi.errors]]
+status_code = 1403
+name = "name_taken"
+message = "the name is already registered"
+
+[[abi.errors]]
+status_code = 1404
+name = "not_owner"
+message = "only the wallet that owns the name may change it"
+
+[[abi.errors]]
+status_code = 1405
+name = "name_not_found"
+message = "the name is not registered"
+
+[[abi.errors]]
+status_code = 1406
+name = "capacity_exhausted"
+message = "the registry has no free name slot"
+
+[[abi.errors]]
+status_code = 1407
+name = "invalid_event"
+message = "registry event fields could not be encoded"
+
+[[abi.errors]]
+status_code = 1408
+name = "unknown_method"
+message = "method is not part of the registry ABI"
