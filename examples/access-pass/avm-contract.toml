@@ -1,0 +1,114 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "ae2e4a6d7af9d73c854eb08200f1d8c1a34ea0b7dabfda20bca18c0bdeed9ea6"
+owner_key_offset = 0
+
+[build]
+stack_bytes = 32768
+arena_bytes = 131072
+max_memory_bytes = 393216
+
+[bindings]
+enabled = true
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "pass_state"
+len = 728
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "grant_args"
+len = 69
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "revoke_args"
+len = 72
+
+[[abi.types]]
+id = 4
+kind = "fixed_bytes"
+name = "perform_args"
+len = 41
+
+[[abi.methods]]
+name = "pass.grant"
+input_type_id = 2
+caller = "external"
+
+[[abi.methods]]
+name = "pass.revoke"
+input_type_id = 3
+caller = "external"
+
+[[abi.methods]]
+name = "pass.perform"
+input_type_id = 4
+caller = "internal"
+
+[[abi.errors]]
+status_code = 2300
+name = "invalid_input"
+message = "Malformed input or unsupported scope"
+
+[[abi.errors]]
+status_code = 2301
+name = "invalid_state"
+message = "Invalid Access Pass state"
+
+[[abi.errors]]
+status_code = 2302
+name = "admin_required"
+message = "This operation requires the external owner"
+
+[[abi.errors]]
+status_code = 2303
+name = "internal_required"
+message = "The action requires a non-callback internal message"
+
+[[abi.errors]]
+status_code = 2304
+name = "no_pass"
+message = "No access pass assigned to this caller"
+
+[[abi.errors]]
+status_code = 2305
+name = "expired"
+message = "Access pass expired at the execution block time"
+
+[[abi.errors]]
+status_code = 2306
+name = "wrong_scope"
+message = "Access pass does not cover this action"
+
+[[abi.errors]]
+status_code = 2307
+name = "stale_generation"
+message = "Request names an outdated access pass generation"
+
+[[abi.errors]]
+status_code = 2308
+name = "capacity"
+message = "No free or expired slot"
+
+[[abi.errors]]
+status_code = 2309
+name = "overflow"
+message = "Sequence or expiration arithmetic exhausted"
+
+[[abi.errors]]
+status_code = 2310
+name = "unknown_method"
+message = "Method is not in the Access Pass ABI"
+
+[[abi.errors]]
+status_code = 2311
+name = "value_not_allowed"
+message = "The operation does not accept attached currencies"
