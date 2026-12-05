@@ -1,0 +1,41 @@
+name: AVM Access Pass
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/access-pass.yml'
+      - 'examples/access-pass/**'
+      - 'examples/wallet/**'
+      - 'crates/avm-contract-sdk/**'
+      - 'rust-toolchain.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned dependencies
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+          python3 -m venv "$RUNNER_TEMP/access-pass-python"
+          "$RUNNER_TEMP/access-pass-python/bin/pip" install --only-binary=:all: blake3==1.0.11
+      - name: Verify the official AVM SDK archive
+        working-directory: ${{ runner.temp }}
+        run: |
+          url=https://github.com/gosh-sh/avm-sdk/releases/download/avm-dev-11451d4a83c8-sdk-072352bac1c6/avm-sdk-linux-x86_64.tar.gz
+          curl -fLSs --retry 2 --max-time 180 "$url" -o avm-sdk-linux-x86_64.tar.gz
+          printf '%s  %s\n' 64075ed80d74058a663defe008e5786c05bca86a2d32b19f18cb6a29c0ae8efa avm-sdk-linux-x86_64.tar.gz | sha256sum --check
+          tar --no-same-owner -xzf avm-sdk-linux-x86_64.tar.gz
+      - name: Verify native policy, reproducible WASM and local stand
+        run: |
+          export PATH="$RUNNER_TEMP/access-pass-python/bin:$PATH"
+          bash examples/access-pass/scripts/check.sh "$RUNNER_TEMP/avm-sdk-linux-x86_64" "$RUNNER_TEMP/access-pass-local.json"
+      - name: Upload normalized local evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: access-pass-local
+          path: ${{ runner.temp }}/access-pass-local.json
