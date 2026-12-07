@@ -1,6 +1,6 @@
 [descriptor]
 execution_mode = "message_isolated"
-state_schema_id = "3a33203b01d20fa6676c526f5e21f758e76dd4cdccab535d2f9b2ac7c6b345ea"
+state_schema_id = "9b29bb574f1cbe12d9904f2e1c40ea1fade8285ef49566d274b5195ce6a9335f"
 
 [abi]
 state_root_type_id = 1
@@ -9,13 +9,13 @@ state_root_type_id = 1
 id = 1
 kind = "fixed_bytes"
 name = "state"
-len = 3560
+len = 4192
 
 [[abi.types]]
 id = 2
 kind = "fixed_bytes"
 name = "config"
-len = 1792
+len = 2400
 
 [[abi.types]]
 id = 3
@@ -515,6 +515,59 @@ type_id = 8
 name = "received"
 
 [[abi.events]]
+name = "hub.expired"
+
+[[abi.events.fields]]
+id = 1
+type_id = 8
+name = "amount"
+
+[[abi.events.fields]]
+id = 2
+type_id = 8
+name = "dust"
+
+[[abi.events.fields]]
+id = 3
+type_id = 8
+name = "held"
+
+[[abi.events.fields]]
+id = 4
+type_id = 9
+name = "member"
+
+[[abi.events.fields]]
+id = 5
+type_id = 9
+name = "nonce"
+
+[[abi.events.fields]]
+id = 6
+type_id = 8
+name = "paid"
+
+[[abi.events.fields]]
+id = 7
+type_id = 9
+name = "paused"
+
+[[abi.events.fields]]
+id = 8
+type_id = 8
+name = "pending"
+
+[[abi.events.fields]]
+id = 9
+type_id = 9
+name = "proposal"
+
+[[abi.events.fields]]
+id = 10
+type_id = 8
+name = "received"
+
+[[abi.events]]
 name = "hub.status"
 
 [[abi.events.fields]]
@@ -684,11 +737,6 @@ message = "duplicate vote"
 status_code = 3012
 name = "timelock"
 message = "timelock"
-
-[[abi.errors]]
-status_code = 3013
-name = "proposal_expired"
-message = "proposal expired"
 
 [[abi.errors]]
 status_code = 3014

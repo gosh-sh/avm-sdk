@@ -1,5 +1,10 @@
 # Contract Examples
 
+Each contract keeps `avm-memory.json` with the peak measured by its own tests.
+Deployment builds use that page-rounded peak; `build.max_memory_bytes` provides
+an explicit override. See [contract memory](../docs/contract-memory.md) to
+repeat measurements, check warnings and choose enough capacity.
+
 These contracts are deterministic fixtures for learning the SDK and exercising
 the local AVM stand. They use real SDK exports, canonical ABI metadata, state
 updates, messages, events, and upgrade intents. They are deliberately small and
@@ -16,10 +21,12 @@ The available stand commands are listed in the
 
 - [bounty-escrow](bounty-escrow/README.md): milestone funding, asynchronous
   payout/refund accounting and failure/replay regressions.
-- [revenue-hub](revenue-hub/README.md): governed payouts, batch audit and compact
+- [revenue-hub](revenue-hub/README.md): governed payouts, a receipt audit ledger and compact
   state experiments with native/WASM vectors and replay.
 - [vesting-streams](vesting-streams/README.md): grant accrual, cancellation and
   callback accounting checked against an independent arithmetic oracle.
+- [wallet](wallet/README.md): an owner wallet that keeps its owner key in its
+  data and turns one signed external call into one internal message with value
 - [fungible-token](fungible-token/README.md): a fixed-supply internal token ledger
   with bounded holder slots, transfer errors and event/replay checks.
 - [multisig-treasury](multisig-treasury/README.md): an m-of-n treasury with a
@@ -39,6 +46,13 @@ An executable parent/child regression for ordinary callbacks, successful
 internal-deploy callbacks and pre-init rejection notifications. It checks exact
 callback counts, transferred-SHELL refunds, unchanged receiver effects and
 replay using matching tools. See its [instructions](deploy-callback-repro/README.md).
+
+### `internal-event-reads`
+
+An emitter, a caller and a reader in three DApps. The caller declares reads of
+the emitter's internal event rings for the message it sends to the reader, and
+the reader checks the results in its input. See its
+[instructions](internal-event-reads/README.md).
 
 ### `contract-a-v1`
 
@@ -63,7 +77,9 @@ will not match a new stand's randomly generated owner.
 
 The compatible second version of contract A. It keeps the same state schema and
 ABI while changing the version marker. It also exercises contract-initiated
-deployment by forwarding a canonical deploy body to an internal destination.
+deployment by forwarding a canonical deploy body to an internal destination
+with the forward value, and it keeps the two payouts that `contract-b`'s init
+returns.
 The fixture rejects another code upgrade after version 2.
 
 Use the v1 and v2 pair when validating upgrade authorization, migrated state,
@@ -80,6 +96,11 @@ A message-isolated receiver for internal traffic. It:
 - consumes an internal-event read result;
 - supports same-DApp and cross-DApp stand journeys.
 
+The first eight bytes of its state count the deliveries it accepts with the
+forward value (`0:37` and `7:11`). A deploy from a contract must carry that
+value; init counts it as the first delivery and returns two one-unit payouts to
+the deployer. An external deploy starts the count at zero.
+
 Its source contains disabled negative-path hooks selected only by the stand's
 failure-flow build. Normal builds do not enable them. Use this contract with
 contract A when testing routing, callbacks, refunds, events, rollback, and
@@ -87,13 +108,19 @@ cross-DApp behavior.
 
 ### `contract-batch-patch`
 
-An account-batch contract with a 65,540-byte state. Initialization uses
-`FullReplace`; batch execution accepts one canonical internal message and
-returns a `DataPatchList` that changes only the eight-byte counter. The isolated
-message entry point intentionally fails.
+A message-isolated contract with a 65,540-byte state. Initialization uses
+`FullReplace`; its message entry point accepts one canonical internal message
+and returns a `DataPatchList` that changes only the eight-byte counter.
 
-Use it to validate `AccountBatch`, bounded batch input, large retained state,
-and narrow state patches without replacing the complete state image.
+Use it to validate large retained state and narrow state patches without
+replacing the complete state image.
+
+AccountBatch execution is inactive on the bundled stand and shellnet. A call
+that reaches the execution-mode check returns status 21.
+
+Contract A v1 sends this message within its own DApp to message-isolated code,
+so the delivery is local-free: the message carries no FUEL fee and contract A's
+reserve is not charged; see [FUEL and SHELL](../docs/fuel-and-fees.md).
 
 ## Build An Example
 
@@ -112,11 +139,13 @@ The command writes `contract.wasm`, `contract.acab`, and
 `contract.descriptor` under that example's `target/avm` directory. It performs
 two builds and rejects non-reproducible output.
 
-For direct source checks:
+For direct source checks, pass the arena capacity that `avm-contract-build`
+uses, here the measured value from the example's `avm-memory.json`:
 
 ```bash
-cargo +1.93.0 fmt --manifest-path examples/contract-a-v1/Cargo.toml -- --check
-cargo +1.93.0 clippy \
+cargo +1.99.1 fmt --manifest-path examples/contract-a-v1/Cargo.toml -- --check
+AVM_GUEST_ARENA_BYTES="$(jq -r .arena_bytes examples/contract-a-v1/avm-memory.json)" \
+cargo +1.99.1 clippy \
   --manifest-path examples/contract-a-v1/Cargo.toml \
   --target wasm32-unknown-unknown -- -D warnings
 ```
@@ -134,7 +163,7 @@ Use the examples as focused references:
 - start with `contract-a-v1` for a message-isolated contract;
 - add `contract-b` for internal messaging, callbacks, events, and deployment;
 - use the v1/v2 pair for upgrades;
-- use `contract-batch-patch` only when batch execution and patch output are required.
+- use `contract-batch-patch` for large retained state and patch output.
 
 The source-test owner, fixed values, salts, payloads, and failure hooks are test data.
 Replace them before using copied code in an application.
