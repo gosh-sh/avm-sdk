@@ -1,0 +1,32 @@
+name: SDK067 multisig-treasury qualification
+on:
+  push:
+    branches: ['migration/sdk067-shellnet-20261130-multisig-treasury']
+  pull_request:
+    paths: ['examples/multisig-treasury/**', 'crates/avm-contract-sdk/**', '.github/workflows/sdk067-multisig-treasury.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/multisig-treasury
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned guest compiler
+        run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Download and verify official pinned SDK
+        run: bash scripts/install-sdk067.sh
+      - name: Native regressions, deployment build and actual local WASM
+        run: bash scripts/check-sdk067.sh
+      - name: Preserve qualification results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sdk067-multisig-treasury-qualification
+          path: examples/multisig-treasury/evidence/sdk067/
