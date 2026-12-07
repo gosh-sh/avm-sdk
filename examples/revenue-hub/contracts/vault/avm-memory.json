@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "initial_memory_bytes": 65536,
+  "peak_memory_bytes": 196608,
+  "test_calls": 138,
+  "test_wasm_hashes": [
+    "0a8cd0d650b34e3814f69ed40d231d2691129ed301596cd701e84b058a5c9032"
+  ],
+  "stack_bytes": 32656,
+  "arena_bytes": 72647
+}

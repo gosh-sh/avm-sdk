@@ -12,22 +12,45 @@ pub const STRANGER: [u8; 32] = [0x71; 32];
 pub fn address(id: u8) -> AccountAddress {
     AccountAddress { dapp_id: [0x11; 32], account_id: [id; 32] }
 }
+/// The keyed wallet of `key`: members and governance act from their wallets.
+pub fn wallet(key: [u8; 32]) -> AccountAddress {
+    AccountAddress { dapp_id: [0x11; 32], account_id: key }
+}
 pub fn config() -> Config {
     let mut members = [Member::default(); MAX_MEMBERS];
     for i in 0..3 {
         members[i] = Member {
-            key: MEMBER_KEYS[i],
+            wallet: wallet(MEMBER_KEYS[i]),
             destination: address(2 + i as u8),
             weight: [5000, 3000, 2000][i],
         };
     }
-    Config { signers: SIGNERS, delay: 10, vote_window: 100, initial_fuel: 10000, count: 3, members }
+    Config {
+        signers: SIGNERS.map(wallet),
+        delay: 10,
+        vote_window: 100,
+        initial_fuel: 10000,
+        count: 3,
+        members,
+    }
 }
 pub fn envelope(data: &[u8]) -> Vec<u8> {
     let mut b = vec![0; 288];
     b[..4].copy_from_slice(b"ACDP");
+    // The deploy owner_id: the owner key of the receiver and audit fixtures.
+    b[136..168].copy_from_slice(&SIGNERS[0]);
     b[268..272].copy_from_slice(&(data.len() as u32).to_le_bytes());
     b.extend_from_slice(data);
+    b
+}
+/// Deploy init data of `c`: member receivers live in the vault's DApp and are
+/// named by account id, with a zero DApp id.
+pub fn init_data(c: &Config) -> Vec<u8> {
+    let mut b = c.encode();
+    for i in 0..usize::from(c.count) {
+        let o = MEMBERS_BASE + i * MEMBER_BYTES + 64;
+        b[o..o + 32].fill(0);
+    }
     b
 }
 
@@ -202,7 +225,12 @@ pub struct Vault {
 }
 impl Vault {
     pub fn new() -> Self {
-        let s = Spec { deploy: true, body: envelope(&config().encode()), ..Spec::default() };
+        let s = Spec {
+            time: 0,
+            deploy: true,
+            body: envelope(&init_data(&config())),
+            ..Spec::default()
+        };
         let state = initialize::<RevenueVault>(&s);
         Self { state, time: 10, lt: 10 }
     }
@@ -219,7 +247,7 @@ impl Vault {
         self.lt += 10;
         self.time += 1;
         let s = Spec {
-            actor,
+            source: Some(wallet(actor)),
             method,
             body,
             value,
@@ -274,7 +302,7 @@ impl Vault {
         let p = Proposal { nonce, action, value, ..Proposal::default() };
         assert_eq!(self.call(SIGNERS[0], ids::PROPOSE, p.body(), 0).status_code, 0);
         assert_eq!(self.call(SIGNERS[1], ids::VOTE, p.body(), 0).status_code, 0);
-        self.time = self.snapshot().proposal.ready;
+        self.time = self.snapshot().proposal.ready as u32;
         assert_eq!(
             self.call(STRANGER, ids::EXECUTE, nonce.to_le_bytes().to_vec(), 0).status_code,
             0
@@ -297,40 +325,13 @@ pub fn audit_state() -> Vec<u8> {
     }
     b
 }
-pub fn audit_message(index: usize, nonce: u64, amount: u128) -> Vec<u8> {
-    message(&Spec {
+pub fn audit_receipt(index: usize, nonce: u64, amount: u128) -> Spec {
+    Spec {
         source: Some(address(2 + index as u8)),
         destination: address(9),
         method: ids::AUDIT_RECORD,
         body: payment_body(index as u8, nonce, amount),
+        mode: StateOutputMode::DataPatchList,
         ..Spec::default()
-    })
-}
-pub fn batch_frame(state: &[u8], messages: &[Vec<u8>]) -> Vec<u8> {
-    let mut b = Vec::from(*b"ACBI");
-    b.extend_from_slice(&10u64.to_le_bytes());
-    b.extend_from_slice(&10u32.to_le_bytes());
-    b.extend_from_slice(&1u32.to_le_bytes());
-    b.extend_from_slice(&[0x12; 32]);
-    b.extend_from_slice(&address(9).dapp_id);
-    b.extend_from_slice(&address(9).account_id);
-    b.extend_from_slice(&[0x44; 32]);
-    b.push(1);
-    b.extend_from_slice(&[0; 7]);
-    extras(&mut b, &[(SHELL_CURRENCY_ID, 1_000_000)], true);
-    b.extend_from_slice(&(state.len() as u32).to_le_bytes());
-    b.extend_from_slice(state);
-    b.extend_from_slice(&(messages.len() as u32).to_le_bytes());
-    let mut offset = 0u32;
-    b.extend_from_slice(&offset.to_le_bytes());
-    for msg in messages {
-        offset += msg.len() as u32;
-        b.extend_from_slice(&offset.to_le_bytes());
     }
-    for msg in messages {
-        b.extend_from_slice(msg);
-    }
-    b.extend_from_slice(&4u32.to_le_bytes());
-    b.extend_from_slice(&[0; 4]);
-    b
 }

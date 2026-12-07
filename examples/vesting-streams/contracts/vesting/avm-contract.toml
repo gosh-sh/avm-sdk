@@ -1,6 +1,7 @@
 [descriptor]
 execution_mode = "message_isolated"
-state_schema_id = "b93e7385d6aef6dca740eeee4bada29c81bc3f8f2acb81bb3e6ac96f1083c394"
+owner_key_offset = 0
+state_schema_id = "252aa2507344852d6703cbe2d53e2020230641e4c6938a93e3ca2f5599af63a5"
 
 [abi]
 state_root_type_id = 1
@@ -9,13 +10,13 @@ state_root_type_id = 1
 id = 1
 name = "state"
 kind = "fixed_bytes"
-len = 3272
+len = 3600
 
 [[abi.types]]
 id = 2
 name = "config"
 kind = "fixed_bytes"
-len = 1656
+len = 1976
 
 [[abi.types]]
 id = 3

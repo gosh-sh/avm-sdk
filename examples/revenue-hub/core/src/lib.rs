@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use avm_contract_sdk::{
-    encode_event_fields, AccountAddress, CurrencyAmounts, EventField, EventIntent, EventKind,
+    encode_event_fields, AccountAddress, Caller, CurrencyAmounts, EventField, EventIntent,
+    EventKind,
 };
 pub mod ids;
 pub mod vault;
@@ -28,7 +29,6 @@ pub const E_BALANCE: u32 = 3009;
 pub const E_GOVERNANCE: u32 = 3010;
 pub const E_DUPLICATE_VOTE: u32 = 3011;
 pub const E_TIMELOCK: u32 = 3012;
-pub const E_EXPIRED: u32 = 3013;
 pub const E_QUORUM: u32 = 3014;
 
 pub fn array<const N: usize>(b: &[u8], offset: usize) -> HubResult<[u8; N]> {
@@ -98,6 +98,7 @@ pub fn read_payment(b: &[u8]) -> HubResult<(usize, u64, u128)> {
 pub fn event(input_index: u32, name: &str, mut fields: Vec<EventField>) -> HubResult<EventIntent> {
     fields.sort_by(|a, b| a.name.cmp(&b.name));
     let class = match name {
+        "hub.expired" => ids::EVENT_EXPIRED,
         "hub.created" => ids::EVENT_CREATED,
         "hub.deposited" => ids::EVENT_DEPOSITED,
         "hub.claim_pending" => ids::EVENT_CLAIM_PENDING,

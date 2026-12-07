@@ -1,8 +1,33 @@
 # SDK tooling
 
-These commands require SDK 0.3.0 or matching source-candidate tools. SDK 0.2.0
-does not include these additions. Use a matching builder and local-stand binary for the
-commands below; check the source identities recorded in the distribution.
+This guide describes SDK 0.6.8. Use a matching builder and local-stand binary
+for the commands below; check the source identities recorded in the distribution.
+SDK 0.2.0 does not include the constructor and CLI additions described here.
+
+## Core-WASM V2 guest builds
+
+SDK 0.6.8 builds contracts with exact Rust/Cargo 1.99.1 and
+`-Ctarget-feature=+wide-arithmetic`. This compiler's wide-integer lowering is
+validated against a native-integer semantic regression; emitting an instruction
+alone does not prove correct arithmetic.
+Until Rust 1.101 the target feature emits a compiler warning. The builder records
+the observed warning once in `target/avm-build-provenance.txt`, along with its
+pinned compiler and existing reproducibility evidence.
+
+Core-WASM V2 enables `i64.add128`, `i64.sub128`, `i64.mul_wide_s` and
+`i64.mul_wide_u`. Previously forbidden proposals stay disabled, and the only
+admitted import is the optional `avm.precompile` crypto import
+([crypto](crypto.md)).
+The profile file keeps the `.v1` encoding filename while `wasm_profile_id`
+is 2. Use the tools and exact profile from the same bundle. Existing guests
+that use only the inherited instruction subset remain admissible; rebuilding
+can change WASM/code hashes and FUEL use. Profile/config hashes and prepared
+cache namespaces change, so do not mix retained state or native caches from
+different profiles. This is not a production-network migration instruction.
+
+The release profile and native build receipt separately attest Wasmtime 48.0.8
+and host Rust/Cargo 1.98.0. Guest compiler requirements do not replace that
+native host-build identity, alter fees or promise a CPU/FUEL performance ratio.
 
 ## Constructor data
 
@@ -11,6 +36,9 @@ In `init`, `input.deploy()?` returns a borrowed view with `init_data()`, `salt()
 `ui_name()`, `owner_id()` and `package_id()`. An empty name is possible. These
 accessors check envelope structure; host admission still validates signatures,
 hashes and configured limits. Decode `init_data()` using the ABI init type.
+A deploy that carries code declares the number of functions of its module in
+the envelope's `function_count` field at offset 286; `input.deploy()` accepts it
+and rejects a non-zero count in a deploy without code.
 
 ## Generated IDs and dispatch
 
@@ -55,7 +83,8 @@ avm-local-stand inspect --state demo.state --wasmtime-profile "$PROFILE" \
 ```
 
 ABI inspection reports types, method IDs, fixed input sizes where available,
-init/state roots, events and errors. `--body-file` is raw canonical body bytes.
+init/state roots, events and errors; see [events](events.md) for emitting and
+reading them. `--body-file` is raw canonical body bytes.
 Account inspection returns raw data and its ABI projection without executing a
 message. Opaque state has a null projection; unavailable/invalid metadata or
 invalid typed data is reported in `state_decode_error` alongside raw data.
@@ -82,7 +111,7 @@ instructions. Compiler, Cargo, lockfile and wrapper validation and
 the two clean builds remain mandatory. Path normalization does not make
 different sources, build-script inputs or compiler profiles identical.
 Earlier builders can produce different code/package hashes from these same
-sources; re-quote deployment addresses after rebuilding with the candidate.
+sources; re-quote deployment addresses after rebuilding with different tools.
 
 If a build script reads inputs above that common ancestor, include them explicitly:
 `avm-contract-build build --manifest-path path/to/Cargo.toml --source-root path/to/source-tree`.
@@ -101,7 +130,8 @@ Add `--quote-address` to the same `deploy` arguments you intend to submit. It
 returns the deterministic address without funding, execution or state changes.
 Fund that exact address using `fund-user`, then repeat `deploy` without the flag.
 The existing `funding_required` response remains supported. Prefunding an absent
-address creates a funding placeholder, not an active contract. An already active
+address creates an ordinary Uninit account with that balance, not an active
+contract. An already active
 address cannot be deployed again.
 
 Constructor failures now report the returned status; contract success requires
@@ -112,12 +142,14 @@ storage-payment time is rejected with both times in the diagnostic.
 
 The [deploy callback example](../examples/deploy-callback-repro/README.md)
 exercises ordinary callbacks, requested successful-deploy callbacks and pre-init
-rejection notifications with matching candidate tools. It accepts explicit tool,
+rejection notifications with matching release tools. It accepts explicit tool,
 profile and output paths and leaves the source checkout unchanged.
 
 These helpers use the existing canonical ABI. They do not add WASM imports,
 dynamic libraries, network access, clocks or randomness to contracts. The
-runtime continues to reject imported host functions, including BN254 imports.
+runtime rejects every imported host function other than the optional
+`avm.precompile` crypto import ([crypto](crypto.md)); BN254 imports stay
+rejected.
 Contract code executes within the fixed deterministic core-WASM profile.
 
 Comparing an internal sender with an expected derived address can check its

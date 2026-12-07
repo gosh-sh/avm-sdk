@@ -22,17 +22,23 @@ fn zero_value(input: &MessageInput<'_>) -> ResultCode<()> {
     }
 }
 fn initialize(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
-    let config = Config::decode(deploy_data(input)?)?;
-    if input.caller != Caller::External(config.owner) {
+    let config = Config::decode_init(deploy_data(input)?, input.destination.dapp_id)?;
+    // The owner key sits at owner_key_offset 0 and must be the deploy owner_id,
+    // which the account address commits to. The owner deploys by an external
+    // signed with that key or, inside the DApp, from the owner wallet.
+    let owner_id = input.deploy().map_err(|_| E_ARGS)?.owner_id();
+    if (input.caller != Caller::External(config.owner)
+        && input.caller != Caller::Internal(config.owner_wallet))
+        || owner_id != config.owner
+    {
         return Err(E_AUTH);
     }
     zero_value(&input)?;
     if !input.state.is_empty()
-        || input.context.block_time >= config.first_start()
         || config.streams[..usize::from(config.count)]
             .iter()
             .flat_map(|s| [s.payout, s.refund])
-            .any(|a| a == input.destination || a.dapp_id != input.destination.dapp_id)
+            .any(|a| a == input.destination)
     {
         return Err(E_ARGS);
     }
@@ -47,15 +53,20 @@ fn initialize(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
 }
 fn process(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
     let mut s = State::decode(input.state)?;
-    s.last_time = s.last_time.max(input.context.block_time);
+    s.last_time = s.last_time.max(input.context.block_time.saturating_sub(s.origin_time));
     if input.message.is_callback() {
         return callback(input, s);
     }
-    let Caller::External(actor) = input.caller else {
-        return Err(E_AUTH);
-    };
+    // The owner acts by an external signed with the owner key or from its wallet;
+    // a beneficiary acts from its wallet. Value only arrives on internal messages.
+    let owner = input.caller == Caller::External(s.config.owner)
+        || input.caller == Caller::Internal(s.config.owner_wallet);
     let method = input.message.method_id();
     let body = input.message.body();
+    // A contract reaches the callback handler only by a native callback.
+    if method == ids::CALLBACK && matches!(input.caller, Caller::Internal(_)) {
+        return Err(E_AUTH);
+    }
     if method == ids::TOPUP {
         no_body(body)?;
         if input.message.extra().is_empty()
@@ -71,10 +82,10 @@ fn process(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
     }
     if method == ids::FUND {
         no_body(body)?;
-        if actor != s.config.owner {
+        if !owner {
             return Err(E_AUTH);
         }
-        if s.funded || s.last_time >= s.config.first_start() {
+        if s.funded {
             return Err(E_PHASE);
         }
         let total = s.config.total()?;
@@ -101,13 +112,13 @@ fn process(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
         return Err(E_PHASE);
     }
     if method == ids::CANCEL {
-        if actor != s.config.owner {
+        if !owner {
             return Err(E_AUTH);
         }
         if !cfg.revocable {
             return Err(E_IRREVOCABLE);
         }
-        if s.progress[i].cancelled || s.last_time >= cfg.end {
+        if s.progress[i].cancelled {
             return Err(E_PHASE);
         }
         let cap = cfg.earned(s.last_time)?;
@@ -117,12 +128,12 @@ fn process(input: MessageInput<'_>) -> ResultCode<MessageOutput> {
         return finish(s, ids::EVENT_CANCELLED, "stream.cancelled", i as u8, 255, cap);
     }
     let (kind, destination) = if method == ids::CLAIM {
-        if actor != cfg.key {
+        if input.caller != Caller::Internal(cfg.wallet) {
             return Err(E_AUTH);
         }
         (0, cfg.payout)
     } else if method == ids::REFUND {
-        if actor != s.config.owner {
+        if !owner {
             return Err(E_AUTH);
         }
         (1, cfg.refund)
@@ -269,4 +280,4 @@ fn finish(
     Ok(out)
 }
 #[cfg(target_arch = "wasm32")]
-avm_contract_sdk::export_message_contract!(Vesting, arena_bytes = 262_144);
+avm_contract_sdk::export_message_contract!(Vesting);
