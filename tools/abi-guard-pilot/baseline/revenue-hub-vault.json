@@ -1,0 +1,840 @@
+{
+  "abi_hash": "166200c9567c90eb1893cc0a9747df6dc5c3517fa28767cfb5824df5434e4791",
+  "errors": [
+    {
+      "message": "invalid args",
+      "name": "invalid_args",
+      "status_code": 3000
+    },
+    {
+      "message": "unauthorized",
+      "name": "unauthorized",
+      "status_code": 3001
+    },
+    {
+      "message": "invalid state",
+      "name": "invalid_state",
+      "status_code": 3002
+    },
+    {
+      "message": "paused",
+      "name": "paused",
+      "status_code": 3003
+    },
+    {
+      "message": "invalid value",
+      "name": "invalid_value",
+      "status_code": 3004
+    },
+    {
+      "message": "claim pending",
+      "name": "claim_pending",
+      "status_code": 3005
+    },
+    {
+      "message": "nothing to claim",
+      "name": "nothing_to_claim",
+      "status_code": 3006
+    },
+    {
+      "message": "invalid callback",
+      "name": "invalid_callback",
+      "status_code": 3007
+    },
+    {
+      "message": "overflow",
+      "name": "overflow",
+      "status_code": 3008
+    },
+    {
+      "message": "insufficient balance",
+      "name": "insufficient_balance",
+      "status_code": 3009
+    },
+    {
+      "message": "invalid proposal",
+      "name": "invalid_proposal",
+      "status_code": 3010
+    },
+    {
+      "message": "duplicate vote",
+      "name": "duplicate_vote",
+      "status_code": 3011
+    },
+    {
+      "message": "timelock",
+      "name": "timelock",
+      "status_code": 3012
+    },
+    {
+      "message": "quorum missing",
+      "name": "quorum_missing",
+      "status_code": 3014
+    }
+  ],
+  "events": [
+    {
+      "event_id": "0x2d7a9bf450938dc3",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.claim_pending"
+    },
+    {
+      "event_id": "0x33308d7ed2d69d29",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.proposed"
+    },
+    {
+      "event_id": "0x6a7a1b3c0154fe74",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.fees_added"
+    },
+    {
+      "event_id": "0x6d24ed242593d124",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.deposited"
+    },
+    {
+      "event_id": "0x71ec1f018be626a4",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.created"
+    },
+    {
+      "event_id": "0x75403d3e78643495",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.status"
+    },
+    {
+      "event_id": "0x88f8bc0db4117ed3",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.voted"
+    },
+    {
+      "event_id": "0xb09c41a209f8f87d",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.claim_failed"
+    },
+    {
+      "event_id": "0xbb9572824b99c1a6",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.expired"
+    },
+    {
+      "event_id": "0xebde994624a16e2e",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.claim_settled"
+    },
+    {
+      "event_id": "0xf0daabd551426fca",
+      "fields": [
+        {
+          "field_id": 1,
+          "name": "amount",
+          "type_id": 8
+        },
+        {
+          "field_id": 2,
+          "name": "dust",
+          "type_id": 8
+        },
+        {
+          "field_id": 3,
+          "name": "held",
+          "type_id": 8
+        },
+        {
+          "field_id": 4,
+          "name": "member",
+          "type_id": 9
+        },
+        {
+          "field_id": 5,
+          "name": "nonce",
+          "type_id": 9
+        },
+        {
+          "field_id": 6,
+          "name": "paid",
+          "type_id": 8
+        },
+        {
+          "field_id": 7,
+          "name": "paused",
+          "type_id": 9
+        },
+        {
+          "field_id": 8,
+          "name": "pending",
+          "type_id": 8
+        },
+        {
+          "field_id": 9,
+          "name": "proposal",
+          "type_id": 9
+        },
+        {
+          "field_id": 10,
+          "name": "received",
+          "type_id": 8
+        }
+      ],
+      "name": "hub.executed"
+    }
+  ],
+  "init_input_type_id": 0,
+  "methods": [
+    {
+      "input_fixed_size": 8,
+      "input_type_id": 5,
+      "method_id": "0x0b846b6089f9f203",
+      "name": "hub.vault.execute",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": 25,
+      "input_type_id": 4,
+      "method_id": "0x0f4b8aea3bed98ff",
+      "name": "hub.vault.vote",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": 2400,
+      "input_type_id": 2,
+      "method_id": "0x6caa2b2959727133",
+      "name": "hub.vault.deploy",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": null,
+      "input_type_id": 0,
+      "method_id": "0x7fc72fed16fd3f41",
+      "name": "hub.vault.status",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": 25,
+      "input_type_id": 4,
+      "method_id": "0x91e93517798b3feb",
+      "name": "hub.vault.callback",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": null,
+      "input_type_id": 0,
+      "method_id": "0xa6287b2455133d06",
+      "name": "hub.vault.topup",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": 25,
+      "input_type_id": 4,
+      "method_id": "0xeb376b0e2f001049",
+      "name": "hub.vault.propose",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": null,
+      "input_type_id": 0,
+      "method_id": "0xee821ec11d072a34",
+      "name": "hub.vault.deposit",
+      "output_type_id": 0
+    },
+    {
+      "input_fixed_size": 1,
+      "input_type_id": 3,
+      "method_id": "0xefc7ada73d7d352d",
+      "name": "hub.vault.claim",
+      "output_type_id": 0
+    }
+  ],
+  "state_root_type_id": 1,
+  "state_schema_id": "9b29bb574f1cbe12d9904f2e1c40ea1fade8285ef49566d274b5195ce6a9335f",
+  "types": [
+    {
+      "body": {
+        "len": 4192
+      },
+      "fixed_size": 4192,
+      "kind": "fixed_bytes",
+      "name": "state",
+      "type_id": 1
+    },
+    {
+      "body": {
+        "len": 2400
+      },
+      "fixed_size": 2400,
+      "kind": "fixed_bytes",
+      "name": "config",
+      "type_id": 2
+    },
+    {
+      "body": {
+        "len": 1
+      },
+      "fixed_size": 1,
+      "kind": "fixed_bytes",
+      "name": "index",
+      "type_id": 3
+    },
+    {
+      "body": {
+        "len": 25
+      },
+      "fixed_size": 25,
+      "kind": "fixed_bytes",
+      "name": "payload",
+      "type_id": 4
+    },
+    {
+      "body": {
+        "len": 8
+      },
+      "fixed_size": 8,
+      "kind": "fixed_bytes",
+      "name": "nonce",
+      "type_id": 5
+    },
+    {
+      "body": {
+        "len": 64
+      },
+      "fixed_size": 64,
+      "kind": "fixed_bytes",
+      "name": "address",
+      "type_id": 6
+    },
+    {
+      "body": {
+        "len": 65
+      },
+      "fixed_size": 65,
+      "kind": "fixed_bytes",
+      "name": "index_address",
+      "type_id": 7
+    },
+    {
+      "body": {},
+      "fixed_size": 16,
+      "kind": "u128",
+      "name": "amount",
+      "type_id": 8
+    },
+    {
+      "body": {},
+      "fixed_size": 8,
+      "kind": "u64",
+      "name": "counter",
+      "type_id": 9
+    }
+  ]
+}
