@@ -55,8 +55,8 @@ The following routes are chargeable:
 - callbacks;
 - `AccountBatch` execution, under its Library-defined pooled economics.
 
-AccountBatch execution is inactive on the bundled stand and shellnet. A call
-that reaches the execution-mode check returns status 21.
+The bundled stand and shellnet execute `AccountBatch` code. The bucket cap
+bounds one AccountBatch invocation; see [runtime limits](runtime-limits.md#fuel-and-failure-diagnostics).
 
 Local-free applies only to delivery and receiver compute for that message. It
 does not waive storage rent, code publication fees, account initialization

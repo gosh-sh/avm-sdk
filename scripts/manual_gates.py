@@ -301,7 +301,7 @@ def main():
         test("avm-canonical", ["--test", "compact_account"], ["profile_dispatch_preserves_legacy_roots_errors_and_load_trace", "source_rejects_wrong_hashes_missing_nodes_and_mixed_profiles"])
         test("avm-event-capnp-codec", ["--test", "build_event_log"], "avm_event_capnp_codec_build_event_log_fixed_raw_vectors avm_event_capnp_codec_parse_event_log_unit_determinism_and_no_payload_copy avm_event_capnp_codec_parse_event_log_negative avm_event_capnp_codec_parse_event_log_does_not_replace_inner_validation verified_log_preserves_encoding_and_rejects_invalid_inputs avm_event_capnp_codec_build_event_log_competing_fault_precedence".split())
         test("avm-scheduler", ["--test", "isolated_fuel_admission"])
-        test("avm-test-harness", ["--lib"], ["local_stand::tests::" + case for case in "owner_event_reads_use_block_start_and_advance_only_in_the_next_block owner_block_records_failed_batch_and_rejected_input_fuel_burns_once account_batch_exhausted_pool_settles_zero_fuel_fallback_without_state_effects".split()])
+        test("avm-test-harness", ["--lib"], ["local_stand::tests::" + case for case in "owner_event_reads_use_block_start_and_advance_only_in_the_next_block owner_block_records_failed_batch_and_rejected_input_fuel_burns_once account_batch_out_of_fuel_attempt_is_paid_by_its_account_and_its_one_runs".split()])
 
     def applications(node_graph=False):
         application_evidence = evidence / ("node-examples" if node_graph else "stand-examples")

@@ -1,3 +1,42 @@
+# AVM SDK 0.6.9
+
+- The host tools and local stand use runtime source
+  `b8f039ff2ea0ad9e0e4e225abd25063edfcc4010`. The bundled stand executes
+  `AccountBatch` code: an external call or an internal message to code built
+  with `execution_mode = "account_batch"` runs it instead of returning
+  status 21. One AccountBatch invocation is capped at 1031871955 FUEL, the
+  message cap; in SDK 0.6.8 the stand's `max_bucket_execution_fuel` was
+  2063743910. See [runtime limits](runtime-limits.md#fuel-and-failure-diagnostics).
+- The bundled Wasmtime profile binds the `Cargo.lock` of this runtime source
+  (`cargo_lock_sha256`). Its other values match SDK 0.6.8.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. A change to these settings changes the profile identity.
+
+## Compatibility
+
+- SDK 0.6.9 works with the current shellnet node and with its next update.
+  Shellnet already executes AccountBatch code with the same bucket cap as the
+  bundled stand. The node message API, the Block Manager token and account
+  reads, and the account layout that the SDK uses do not change in that
+  update.
+- `network-call` and `network-deploy` keep `--bm-endpoint` and the Block
+  Manager deploy confirmation of SDK 0.6.8, with the same output and exit
+  status.
+- SDK 0.6.9 does not open a local stand state created with SDK 0.6.8. The
+  state records the configuration hash of the stand that created it, the
+  SDK 0.6.9 stand configuration differs, and every command fails with
+  `local state config hash ... differs from active ...`. To recreate the
+  state, run `avm-local-stand init` with a new `--state` path and the
+  SDK 0.6.9 profile, then fund, deploy and set up the contracts again as in
+  [Getting Started](getting-started.md#initialize-the-stand). `init` creates
+  new identities for the new state. Keep the earlier state with the SDK 0.6.8
+  tools and profile if you still need it.
+- The guest SDK crate remains version `0.1.1` and is unchanged. From the same
+  source the SDK 0.6.9 builder writes the same WASM, ACAB and descriptor bytes
+  as SDK 0.6.8, so contracts keep their code hash. Guest builds require
+  Rust/Cargo 1.99.1; native tools use 1.98.0.
+
 # AVM SDK 0.6.8
 
 - Revenue Hub and Vesting Streams accept complete addresses for externally

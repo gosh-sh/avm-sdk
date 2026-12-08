@@ -1,6 +1,6 @@
 # Runtime limits, rent and deployment identity
 
-These are the **SDK 0.6.8 local stand** settings. Its FUEL caps match
+These are the **SDK 0.6.9 local stand** settings. Its FUEL caps match
 shellnet. Obtain the active network configuration before estimating
 production costs or capacity.
 
@@ -25,16 +25,15 @@ reports `storage_last_paid`, `storage_due_payment`, and
 ## FUEL and failure diagnostics
 
 The stand uses `max_message_execution_fuel = 1031871955`,
-`fuel_per_shell = 1000000`, and `max_bucket_execution_fuel = 2063743910`.
+`fuel_per_shell = 1000000`, and `max_bucket_execution_fuel = 1031871955`.
 On a chargeable isolated call the budget is the smaller of the message reserve
 converted to FUEL and the message cap. Increasing `fuel_fee_shells` beyond the
 cap cannot buy a larger execution. Local-free messages are also metered and
 capped. The bucket cap bounds one `AccountBatch` invocation; each
-`MessageIsolated` call has its own message allowance. AccountBatch
-execution is inactive on this stand and shellnet. See [FUEL and SHELL](fuel-and-fees.md).
-The next shellnet node update executes AccountBatch code and sets the bucket
-cap to the message cap, 1031871955 FUEL. The message cap and `fuel_per_shell`
-do not change.
+`MessageIsolated` call has its own message allowance. This stand and shellnet
+execute AccountBatch code. See [FUEL and SHELL](fuel-and-fees.md).
+SDK 0.6.9 lowers the bucket cap from 2063743910 FUEL to the message cap; the
+message cap and `fuel_per_shell` do not change.
 
 SDK 0.5.1 raises these caps from 10000000 and 100000000 FUEL; operation
 prices, volume charges and the memory payment are unchanged from SDK 0.5.0.

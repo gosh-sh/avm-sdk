@@ -201,9 +201,8 @@ internal method, zero transferred principal, no extras, and an increasing nonce.
 
 The audit is a message-isolated contract: each report runs in its own call. A
 valid report patches only its member's 32-byte record and emits one event; an
-invalid report fails with its own status and has no effect. AccountBatch
-execution is inactive on the bundled stand and shellnet. A call that reaches
-the execution-mode check returns status 21.
+invalid report fails with its own status and has no effect. The bundled
+stand and shellnet also execute AccountBatch code.
 
 External setup/status and internal reports support the state-update mode
 requested by the VM.

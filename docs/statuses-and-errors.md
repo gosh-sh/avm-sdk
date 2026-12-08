@@ -77,7 +77,7 @@ is still committed with its charge and its spent nonce. On the local stand,
 | Status | Name | Cause | What to do |
 |---|---|---|---|
 | 12 | `VM_ACCOUNT_FROZEN` | The destination account is frozen and the internal message does not unfreeze it. It fails before WASM, pays the fixed rejection fee of 3,000,000 FUEL and changes nothing in the account | Pay the account's due storage rent with a message that unfreezes it; see [storage rent](runtime-limits.md#storage-rent) |
-| 21 | `VM_CODE_DISABLED` | The code uses `execution_mode = "account_batch"` on the bundled stand or shellnet, where that mode is inactive | Build the contract with `execution_mode = "message_isolated"` |
+| 21 | `VM_CODE_DISABLED` | Reserved. The bundled stand and shellnet execute `AccountBatch` code and do not return this status | Nothing |
 | 30 | `VM_WASM_TRAP` | The WASM trapped, including a linear-memory stack overflow | Fix the panic or trap; size the stack from complete tests; see [contract memory](contract-memory.md) |
 | 31 | `VM_WASM_OUT_OF_FUEL` | The FUEL budget ran out | Raise `fuel_fee_shells` up to the message cap or do less work per call; see [runtime limits](runtime-limits.md#fuel-and-failure-diagnostics) |
 | 33 | `VM_WASM_STACK_LIMIT` | The WASM stack limit was exceeded, for example by deep recursion | Bound the recursion depth |
