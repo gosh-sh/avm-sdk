@@ -1,0 +1,72 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "5555555555555555555555555555555555555555555555555555555555555500"
+# Mirrors examples/bounty-escrow/contracts/receiver/avm-contract.toml:4's
+# own `owner_key_offset = 0` -- payee's own `initialize()` already writes the
+# deploying external caller's raw key at state offset 0
+# (contracts/payee/src/lib.rs:70, `state[..32].copy_from_slice(&owner);`),
+# exactly where this field points the node to look. Without this line, the
+# SDK's own external-call lockdown leaves BIND/REJECT unreachable by any
+# caller at all (confirmed directly against the local stand).
+owner_key_offset = 0
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "state"
+len = 136
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "address_bytes"
+len = 64
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "flag"
+len = 1
+
+[[abi.methods]]
+name = "crowdfund.payee.bind"
+input_type_id = 2
+
+[[abi.methods]]
+name = "crowdfund.payee.reject"
+input_type_id = 3
+
+# Named "wallet.receive", not a crowdfund-specific name -- this is
+# deliberately the SAME name `examples/wallet/avm-contract.toml` declares
+# for its own receive method, so the two hash to the identical method_id
+# (confirmed directly by building examples/wallet and extracting its own
+# ACAB's "wallet.receive" id with this same `identifier()` technique in
+# scripts/sync_ids.py: both equal 0x545c8dab459b5349). That makes this
+# fixture and a real wallet interchangeable payout destinations. No
+# `input_type_id`, matching `examples/wallet`'s own declaration -- the
+# payout body is always empty, so there is no argument type to declare.
+# Reachable only via internal,
+# non-callback delivery -- listed so `scripts/sync_ids.py` can extract
+# its hash from this contract's own ACAB (mirrors
+# `examples/bounty-escrow/contracts/receiver/avm-contract.toml`'s own
+# "bounty.receiver.receive" entry, same reason).
+[[abi.methods]]
+name = "wallet.receive"
+
+[[abi.errors]]
+status_code = 4100
+name = "args"
+message = "invalid args"
+
+[[abi.errors]]
+status_code = 4101
+name = "auth"
+message = "unauthorized"
+
+[[abi.errors]]
+status_code = 4102
+name = "reject"
+message = "payee rejected"
