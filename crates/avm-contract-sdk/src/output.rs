@@ -1065,6 +1065,22 @@ mod writer_tests {
         }
     }
 
+    /// An output that burns as the burn dispatch writes it: its computed
+    /// length, then one direct write, equal to `encode_burn_output`.
+    #[cfg(feature = "contract-burn")]
+    #[test]
+    fn direct_burn_output_fills_its_computed_length() {
+        let bytes = input();
+        let message = decode_message_input(&bytes).unwrap();
+        let output = Echo::process_message(message);
+        let burn = [CurrencyAmount { currency_id: 2, amount: u128::MAX }];
+        for burns in [&[][..], &burn[..]] {
+            let len = burn_output_len_for(&message, &output, burns).unwrap();
+            let written = direct(len, |writer| write_burn_output(writer, &output, burns));
+            assert_eq!(written, crate::encode_burn_output(&output, burns).unwrap());
+        }
+    }
+
     #[test]
     fn ten_thousand_wallet_sized_outputs_remove_observed_vec_growth_and_copy() {
         // A work-count fixture, not a replacement for the registered Wallet benchmark.
@@ -1289,4 +1305,91 @@ mod writer_tests {
             Err(EncodeError::StateModeMismatch)
         );
     }
+}
+
+// The burn intent (SDK examples/ecc-burner/README.md) follows every other item
+// of this file, so a contract built without the feature `contract-burn`
+// keeps its exact WASM.
+
+#[cfg(feature = "contract-burn")]
+const FLAG_HAS_BURN_INTENT: u8 = 1 << 4;
+
+/// Encodes the output of a contract that burns: the ordinary encoding with
+/// the `has_burn_intent` flag, then `burn_count` and `burns` in the
+/// `MessageOutput` layout. Empty `burns` encode the ordinary output. The host
+/// checks the count limit and the balance.
+#[cfg(feature = "contract-burn")]
+pub fn encode_burn_output(
+    output: &MessageOutput,
+    burns: &[CurrencyAmount],
+) -> Result<Vec<u8>, EncodeError> {
+    validate_message_shape(output, None)?;
+    validate_burns(output, burns)?;
+    let mut bytes = Vec::new();
+    write_burn_output(&mut bytes, output, burns)?;
+    Ok(bytes)
+}
+
+#[cfg(feature = "contract-burn")]
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub(crate) fn burn_output_len_for(
+    input: &MessageInput<'_>,
+    output: &MessageOutput,
+    burns: &[CurrencyAmount],
+) -> Result<usize, EncodeError> {
+    let len = message_output_len_for(input, false, output)?;
+    if burns.is_empty() {
+        return Ok(len);
+    }
+    validate_burns(output, burns)?;
+    checked_len(&[len, 2, repeated_len(burns.len(), 20)?])
+}
+
+/// A burn intent belongs to a successful output; its amounts are non-zero
+/// and its currency ids strictly ascending.
+#[cfg(feature = "contract-burn")]
+fn validate_burns(output: &MessageOutput, burns: &[CurrencyAmount]) -> Result<(), EncodeError> {
+    if burns.is_empty() {
+        return Ok(());
+    }
+    if output.status_code != 0 {
+        return Err(EncodeError::EffectsOnFailure);
+    }
+    len_u16(burns.len())?;
+    if burns.iter().any(|burn| burn.amount == 0)
+        || burns.windows(2).any(|pair| pair[0].currency_id >= pair[1].currency_id)
+    {
+        return Err(EncodeError::InvalidExtraCurrencies);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "contract-burn")]
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub(crate) fn write_burn_output(
+    bytes: &mut impl OutputWriter,
+    output: &MessageOutput,
+    burns: &[CurrencyAmount],
+) -> Result<(), EncodeError> {
+    if burns.is_empty() {
+        return write_message_output(bytes, output);
+    }
+    // The flags byte follows the 4-byte magic and the 4-byte status code.
+    let mut encoded = Vec::new();
+    write_message_output(&mut encoded, output)?;
+    encoded[8] |= FLAG_HAS_BURN_INTENT;
+    // The burn intent precedes the trailing `OutboundEventReads`.
+    #[cfg(feature = "event-rings")]
+    let reads_at = encoded.len() - event_reads_len(&output.outbound_event_reads)?;
+    #[cfg(not(feature = "event-rings"))]
+    let reads_at = encoded.len();
+    bytes.write(&encoded[..reads_at])?;
+    bytes.write(&len_u16(burns.len())?.to_le_bytes())?;
+    for burn in burns {
+        bytes.write(&burn.currency_id.to_le_bytes())?;
+        bytes.write(&burn.amount.to_le_bytes())?;
+    }
+    #[cfg(feature = "event-rings")]
+    bytes.write(&encoded[reads_at..])?;
+    Ok(())
 }

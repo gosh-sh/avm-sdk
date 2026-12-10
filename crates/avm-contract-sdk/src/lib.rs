@@ -247,3 +247,47 @@ macro_rules! export_batch_contract {
             <$contract as $crate::BatchContract>::process_batch;
     };
 }
+
+// The burn surface (SDK examples/ecc-burner/README.md) follows every other item
+// of this file, so a contract built without the feature `contract-burn`
+// keeps its exact WASM.
+#[cfg(feature = "contract-burn")]
+pub use output::encode_burn_output;
+#[cfg(all(target_arch = "wasm32", feature = "contract-burn"))]
+#[doc(hidden)]
+pub use runtime::dispatch_burn_message;
+
+/// A contract that burns the ECC it holds: `process_message` also returns the
+/// currencies it burns from its own balance; the host fails the call with
+/// `VM_INSUFFICIENT_BALANCE` when a burn exceeds that balance. `init` never
+/// burns. The exported `process_message` of [`export_burn_contract`] calls
+/// `process_burn_message`. The SDK feature `contract-burn` compiles it.
+#[cfg(feature = "contract-burn")]
+pub trait BurnContract: Contract {
+    fn process_burn_message(
+        input: MessageInput<'_>,
+    ) -> (MessageOutput, alloc::vec::Vec<CurrencyAmount>);
+}
+
+/// Exports the AVM guest surface of a [`BurnContract`]: the surface of
+/// [`export_message_contract`] whose `process_message` may return a burn
+/// intent.
+#[cfg(feature = "contract-burn")]
+#[macro_export]
+macro_rules! export_burn_contract {
+    ($contract:ty) => {
+        $crate::export_burn_contract!($contract, arena_bytes = $crate::DEFAULT_GUEST_ARENA_BYTES);
+    };
+    ($contract:ty, arena_bytes = $arena_bytes:expr) => {
+        $crate::export_message_contract!(@exports $contract, $arena_bytes, dispatch_burn_message);
+
+        // The exports exist only on WASM; native builds keep the entrypoints in use.
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: for<'a> fn($crate::MessageInput<'a>) -> $crate::MessageOutput =
+            <$contract as $crate::Contract>::init;
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: fn() = || {
+            let _ = <$contract as $crate::BurnContract>::process_burn_message;
+        };
+    };
+}

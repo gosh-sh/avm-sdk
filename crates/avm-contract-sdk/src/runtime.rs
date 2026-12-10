@@ -414,3 +414,44 @@ pub fn dispatch_batch<T: BatchContract, const N: usize>(
     };
     arena.write_output(output_len, |writer| write_batch_output(writer, &output))
 }
+
+// The burn dispatch follows every other item of this file, so a contract
+// built without the feature `contract-burn` keeps its exact WASM.
+#[cfg(feature = "contract-burn")]
+use crate::output::burn_output_len_for;
+#[cfg(feature = "contract-burn")]
+use crate::output::write_burn_output;
+#[cfg(feature = "contract-burn")]
+use crate::BurnContract;
+
+#[cfg(feature = "contract-burn")]
+#[doc(hidden)]
+/// `process_message` of a contract that burns ([`BurnContract`]): the
+/// ordinary message dispatch, with the burn intent the contract returns.
+pub fn dispatch_burn_message<T: BurnContract, const N: usize>(
+    arena: &GuestArena<N>,
+    input_ptr: u32,
+    input_len: u32,
+) -> u64 {
+    let Some(_dispatch) = Dispatch::enter() else {
+        return 0;
+    };
+    let (output, burns, output_len) = {
+        let mut state = arena.lock();
+        let Some(input_bytes) = live_range(&mut state, input_ptr, input_len) else {
+            return 0;
+        };
+        let Ok(input) = decode_message_input(input_bytes) else {
+            return 0;
+        };
+        if input.message.is_deploy() {
+            return 0;
+        }
+        let (output, burns) = T::process_burn_message(input);
+        let Ok(output_len) = burn_output_len_for(&input, &output, &burns) else {
+            return 0;
+        };
+        (output, burns, output_len)
+    };
+    arena.write_output(output_len, |writer| write_burn_output(writer, &output, &burns))
+}
