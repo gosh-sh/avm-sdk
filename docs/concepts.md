@@ -58,6 +58,14 @@ writes the deploy's `owner_id` there. See
 See [FUEL and SHELL](fuel-and-fees.md) and
 [runtime limits](runtime-limits.md).
 
+## Burning currency
+
+A contract can burn currency that it holds, any currency id, SHELL included:
+`process_message` returns the amounts to burn with its output, and the host
+debits them from the contract's balance. Burned currency leaves the total
+supply. A burn above the balance fails the call with status 56 and burns
+nothing. See the [ECC burner example](../examples/ecc-burner/README.md#burn-api).
+
 ## Package, code and selection ids
 
 - A **package** groups the versions of one contract. Its `package_id` is

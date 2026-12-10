@@ -40,6 +40,10 @@ do instead. Each item links to the page with the details.
   executes the [reads that a contract declares](events.md#read-internal-events-in-a-contract)
   only when its runtime supports read declarations; a node without that
   support fails the declaring call with status 44.
+- **Burns need runtime support.** A contract built with the guest crate's
+  `contract-burn` feature burns only on a node whose runtime supports burns;
+  a node without that support fails a call that burns with status 44. See
+  the [ECC burner](../examples/ecc-burner/README.md#burn-api).
 - **Deploy metadata is small.** A deploy's `salt`, `ui_name` and
   `deploy_meta` must fit 235 bytes together, because of the
   [`avm.account.init` event](events.md#the-deploy-event-avmaccountinit).

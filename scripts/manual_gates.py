@@ -375,6 +375,11 @@ def main():
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "signature-verifier")], consumer_sdk,
                 environment=guest)
+            run("ecc-burner-application-checks", [sys.executable, "-B",
+                str(consumer_sdk / "examples/ecc-burner/scripts/check.py"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
+                "--out", str(application_evidence / "ecc-burner")], consumer_sdk,
+                environment=guest)
             name = "bounty-escrow"
             command = ["bash", str(consumer_sdk / "examples" / name / "scripts/check.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
@@ -492,6 +497,9 @@ def main():
         normalize = lambda result: [(item["payload_bytes"], item["receipt"]["charged_shells"])
                                     for item in result["outcomes"]]
         require(normalize(sdk_result) == normalize(node_result), "crypto SDK/node charges differ")
+    burner = [json.loads((evidence / examples / "ecc-burner/result.json").read_text())["outcomes"]
+              for examples in ("stand-examples", "node-examples")]
+    require(burner[0] == burner[1], "burn SDK/node outcomes differ")
     sdk_features = engine["sdk_wasmtime_features"]
     node_features = engine["node_wasmtime_features"]
     require(compiled_engine_features((evidence / "avm-wasm-code-lib.log").read_text()) == sdk_features,

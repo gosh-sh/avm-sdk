@@ -1,0 +1,44 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "9292929292929292929292929292929292929292929292929292929292929292"
+# The account data starts with the owner key.
+owner_key_offset = 0
+
+# Explicit resources for this example's bounded local test corpus.
+[build]
+stack_bytes = 65536
+arena_bytes = 65536
+max_memory_bytes = 1048576
+
+[bindings]
+enabled = true
+
+[[abi.types]]
+id = 1
+kind = "bytes"
+name = "burn_amounts"
+
+[[abi.methods]]
+name = "burner.burn"
+input_type_id = 1
+caller = "external"
+
+[[abi.errors]]
+status_code = 1900
+name = "invalid_input"
+message = "Expected 20-byte currency amounts with strictly ascending ids and non-zero amounts"
+
+[[abi.errors]]
+status_code = 1901
+name = "invalid_state"
+message = "The burner state is invalid"
+
+[[abi.errors]]
+status_code = 1902
+name = "external_caller_required"
+message = "Only the owner's external call burns"
+
+[[abi.errors]]
+status_code = 1903
+name = "unknown_method"
+message = "The method is not supported"

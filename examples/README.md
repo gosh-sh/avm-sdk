@@ -43,6 +43,14 @@ internal-deploy callbacks and pre-init rejection notifications. It checks exact
 callback counts, transferred-SHELL refunds, unchanged receiver effects and
 replay using matching tools. See its [instructions](deploy-callback-repro/README.md).
 
+### `ecc-burner`
+
+A contract that burns currency it holds, with the guest crate feature
+`contract-burn`: the owner's signed call names the currencies and amounts, and
+the contract records the balance that remains. Its check covers a burn of
+three currencies, a burn above the balance (status 56), a failed call that
+burns nothing and replay. See its [instructions](ecc-burner/README.md).
+
 ### `internal-event-reads`
 
 An emitter, a caller and a reader in three DApps. The caller declares reads of
