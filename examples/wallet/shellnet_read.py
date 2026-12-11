@@ -30,7 +30,7 @@ import urllib.request
 
 # Every SDK HTTP request names the SDK: shellnet's front answers 403 to the
 # default Python user agent.
-USER_AGENT = "avm-sdk/0.6.9"
+USER_AGENT = "avm-sdk/0.7.0"
 
 
 def fetch(url, body=None, timeout=30):

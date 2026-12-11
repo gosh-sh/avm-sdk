@@ -1,3 +1,31 @@
+# AVM SDK 0.7.0
+
+- The guest crate's opt-in feature `contract-burn` lets contracts burn
+  currency they hold from `process_message`. Implement
+  `BurnContract::process_burn_message` and use `export_burn_contract!` to
+  return the response and the amounts to burn. See the
+  [ECC burner example](../examples/ecc-burner/README.md#burn-api).
+- The bundled local stand applies the burn from the contract's available
+  balance before sending outbound value. A burn above that balance returns
+  status 56. A malformed burn intent or a burn intent returned by `init`
+  returns status 44. Burn intents belong exclusively to `MessageOutput`.
+  See [execution statuses](statuses-and-errors.md#execution-statuses).
+- A child deployment that refuses during `init` now returns the remaining
+  attached value after the init fee. The parent call commits and the child
+  address has no record when its balance reaches zero.
+
+## Compatibility
+
+- The host tools use runtime source
+  `ea29051f44ef2cc5c900f84894da7bff8f88d839`. Burn calls on a network require
+  node support. Older nodes return status 44 on a call that emits a burn.
+- The Wasmtime profile and runtime lockfile match SDK 0.6.9. The guest crate
+  remains version `0.1.1` with unchanged default features. Guest builds
+  require Rust/Cargo 1.99.1 and native tools use 1.98.0.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.6.9
 
 - The host tools and local stand use runtime source

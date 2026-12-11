@@ -1,9 +1,9 @@
 """Builds the ECC burner, deploys it on a fresh local stand funded with SHELL,
 ECC 1 and ECC 7, and checks its burns: a successful burn of three currencies,
 a burn above the balance and a burn of a currency the account does not hold
-(status 56, nothing burned, state kept), a contract failure (status 1900,
-nothing burned), the burn of a whole balance (the entry stays with amount 0)
-and replay."""
+(status 56, nothing burned, state kept), a burn over the currency count limit
+(status 44), a contract failure (status 1900), the burn of a whole balance
+(the entry stays with amount 0) and replay."""
 
 from pathlib import Path
 import argparse
@@ -115,6 +115,12 @@ for name, entries in (("burn-above-balance", [(ECC, FUNDED[ECC] - 300 + 1)]),
     assert failed["error"] == "execution_failed" and failed["status_code"] == 56, failed
     record(name, failed)
     assert state() == kept, name
+
+# The local stand configuration allows eight currency entries per burn.
+failed = burn([(currency, 1) for currency in range(9)], exit_code=2)
+assert failed["error"] == "execution_failed" and failed["status_code"] == 44, failed
+record("burn-over-currency-limit", failed)
+assert state() == kept
 
 # A contract failure burns nothing: unsorted ids are invalid input.
 failed = burn([(ECC, 1), (NACKL, 1)], exit_code=2)

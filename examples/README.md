@@ -48,8 +48,9 @@ replay using matching tools. See its [instructions](deploy-callback-repro/README
 A contract that burns currency it holds, with the guest crate feature
 `contract-burn`: the owner's signed call names the currencies and amounts, and
 the contract records the balance that remains. Its check covers a burn of
-three currencies, a burn above the balance (status 56), a failed call that
-burns nothing and replay. See its [instructions](ecc-burner/README.md).
+three currencies, a burn above the balance (status 56), a burn above the
+currency count limit (status 44), contract failure and replay.
+See its [instructions](ecc-burner/README.md).
 
 ### `internal-event-reads`
 

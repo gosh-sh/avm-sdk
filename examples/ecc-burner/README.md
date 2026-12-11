@@ -74,6 +74,7 @@ funded with SHELL, ECC 1 and ECC 7. It then checks these calls:
 - a burn of all three currencies;
 - a burn above the balance and a burn of a currency the account does not
   hold (status 56, nothing burned);
+- a burn above the currency count limit (status 44);
 - an invalid argument (status 1900, nothing burned);
 - the burn of a whole balance;
 - replay.

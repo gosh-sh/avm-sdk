@@ -281,6 +281,7 @@ def main():
             test("avm-wasm-code", ["--test", target])
         for package in ("avm-code-registry", "avm-deploy-upgrade", "avm-economics", "avm-config"):
             test(package, [])
+        test("avm-execution-abi", ["--test", "burn_intent"])
         test("avm-effect-materializer", ["--test", "zero_intent_checkpoint"])
         test("avm-contract-sdk", ["--test", "canonical_io"])
         test("avm-contract-sdk", ["--lib"], ["output::writer_tests::" + case for case in "direct_message_output_writes_once_without_the_vec_growth_path ten_thousand_wallet_sized_outputs_remove_observed_vec_growth_and_copy batch_output_preserves_count_mode_and_failed_index_checks".split()])
