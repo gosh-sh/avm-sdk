@@ -291,3 +291,45 @@ macro_rules! export_burn_contract {
         };
     };
 }
+
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+pub use output::encode_mint_burn_output;
+#[cfg(all(target_arch = "wasm32", feature = "system-mint", feature = "contract-burn"))]
+#[doc(hidden)]
+pub use runtime::dispatch_mint_burn_message;
+
+/// A contract that may mint and burn currency in a single message output.
+///
+/// The returned tuple contains the response, the amounts to mint and the
+/// amounts to burn. Either list may be empty. The runtime checks the mint
+/// designation before crediting mint and debiting burn. `Contract::init`
+/// returns an ordinary message output with neither intent.
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+pub trait MintBurnContract: Contract {
+    fn process_mint_burn_message(
+        input: MessageInput<'_>,
+    ) -> (MessageOutput, alloc::vec::Vec<CurrencyAmount>, alloc::vec::Vec<CurrencyAmount>);
+}
+
+/// Exports one AVM message entrypoint for a [`MintBurnContract`].
+///
+/// Enable both `system-mint` and `contract-burn` and use this macro once.
+/// The optional `arena_bytes = ...` form selects the bounded guest arena.
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[macro_export]
+macro_rules! export_mint_burn_contract {
+    ($contract:ty) => {
+        $crate::export_mint_burn_contract!($contract, arena_bytes = $crate::DEFAULT_GUEST_ARENA_BYTES);
+    };
+    ($contract:ty, arena_bytes = $arena_bytes:expr) => {
+        $crate::export_message_contract!(@exports $contract, $arena_bytes, dispatch_mint_burn_message);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: for<'a> fn($crate::MessageInput<'a>) -> $crate::MessageOutput =
+            <$contract as $crate::Contract>::init;
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: fn() = || {
+            let _ = <$contract as $crate::MintBurnContract>::process_mint_burn_message;
+        };
+    };
+}

@@ -1,0 +1,24 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "8383838383838383838383838383838383838383838383838383838383838383"
+owner_key_offset = 0
+
+[build]
+stack_bytes = 65536
+arena_bytes = 65536
+max_memory_bytes = 1048576
+
+[[abi.types]]
+id = 1
+kind = "u32"
+name = "action"
+
+[[abi.methods]]
+name = "fixture.apply"
+input_type_id = 1
+caller = "external"
+
+[[abi.errors]]
+status_code = 1900
+name = "fixture_failure"
+message = "The fixture rejected the call"

@@ -60,6 +60,34 @@ The rules of a burn:
 - Burned currency leaves the total supply. It is not a fee and goes to no
   account.
 
+## Mint and burn from one contract
+
+Enable both guest features in the contract's manifest.
+
+```toml
+[dependencies]
+avm-contract-sdk = { path = "../../crates/avm-contract-sdk", features = ["system-mint", "contract-burn"] }
+```
+
+Implement `MintBurnContract::process_mint_burn_message` and return
+`(MessageOutput, mints, burns)`, where both lists are
+`Vec<CurrencyAmount>`. Use an empty list for either intent you want to omit.
+Each non-empty list uses strictly ascending currency IDs and positive amounts.
+
+```rust
+avm_contract_sdk::export_mint_burn_contract!(MyContract);
+```
+
+Use this macro once. Its `process_message` calls the unified method, and its
+`init` calls `Contract::init`. Only a successful message can mint or burn.
+`encode_mint_burn_output(&output, &mints, &burns)` encodes the same bytes
+for native tests.
+
+The network must designate the executing account, code and currency for every
+mint. The runtime credits the mint before debiting the burn and then deducts
+outbound value and fees. The local stand has no designated minter, so a call
+that carries a mint fails with status 59 and neither intent takes effect.
+
 ## Build and check
 
 Build with the matching SDK builder and Rust/Cargo 1.99.1:

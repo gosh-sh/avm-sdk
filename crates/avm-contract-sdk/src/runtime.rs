@@ -455,3 +455,35 @@ pub fn dispatch_burn_message<T: BurnContract, const N: usize>(
     };
     arena.write_output(output_len, |writer| write_burn_output(writer, &output, &burns))
 }
+
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[doc(hidden)]
+pub fn dispatch_mint_burn_message<T: crate::MintBurnContract, const N: usize>(
+    arena: &GuestArena<N>,
+    input_ptr: u32,
+    input_len: u32,
+) -> u64 {
+    use crate::output::{mint_burn_output_len_for, write_mint_burn_output};
+
+    let Some(_dispatch) = Dispatch::enter() else {
+        return 0;
+    };
+    let (output, mints, burns, output_len) = {
+        let mut state = arena.lock();
+        let Some(input_bytes) = live_range(&mut state, input_ptr, input_len) else {
+            return 0;
+        };
+        let Ok(input) = decode_message_input(input_bytes) else {
+            return 0;
+        };
+        if input.message.is_deploy() {
+            return 0;
+        }
+        let (output, mints, burns) = T::process_mint_burn_message(input);
+        let Ok(output_len) = mint_burn_output_len_for(&input, &output, &mints, &burns) else {
+            return 0;
+        };
+        (output, mints, burns, output_len)
+    };
+    arena.write_output(output_len, |writer| write_mint_burn_output(writer, &output, &mints, &burns))
+}

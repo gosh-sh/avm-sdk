@@ -1,6 +1,6 @@
 # Runtime limits, rent and deployment identity
 
-These are the **SDK 0.7.0 local stand** settings. Its FUEL caps match
+These are the **SDK 0.7.1 local stand** settings. Its FUEL caps match
 shellnet. Obtain the active network configuration before estimating
 production costs or capacity.
 

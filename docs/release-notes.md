@@ -1,3 +1,28 @@
+# AVM SDK 0.7.1
+
+- Enable `system-mint` and `contract-burn` together to use
+  `MintBurnContract` and `export_mint_burn_contract!`. The single
+  `process_message` export can return mint, burn, both or neither. Use
+  `encode_mint_burn_output` to check the bytes in native tests. See
+  [mint and burn from one contract](../examples/ecc-burner/README.md#mint-and-burn-from-one-contract).
+- Minting still requires the network to designate the executing account,
+  code and currency. The runtime credits the mint before it debits the burn.
+  Both intents require a successful message. The `init` and batch surfaces
+  carry neither intent.
+
+## Compatibility
+
+- The ordinary, mint-only and burn-only surfaces retain their existing
+  encoding. The guest crate remains version `0.1.1` with the same default
+  features.
+- The bundle reuses the SDK 0.7.0 host executables, Wasmtime profile and
+  runtime lockfile from `8fd9a745b2cd7c3b817c2f16842c915bcbd259c9`. The
+  local stand still rejects mint-bearing calls with status 59 because it has
+  no designated minter.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.0
 
 - The guest crate's opt-in feature `contract-burn` lets contracts burn

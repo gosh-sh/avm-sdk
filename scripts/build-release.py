@@ -24,6 +24,7 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
+BUNDLE_VERSION = "0.7.1"
 
 
 def capture(argv, cwd):
@@ -360,6 +361,13 @@ def public_provenance(build_root, receipt):
     return files
 
 
+def sdk_payload(sdk):
+    files = {}
+    for prefix in ("crates/avm-contract-sdk", "examples", "docs", "scripts", "licenses/upstream", "README.md", "LICENSE.md", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/config.toml", "profiles"):
+        files.update(tracked_files(sdk, prefix))
+    return files
+
+
 def package(source, sdk, build_root, output):
     ids = identity(source, sdk)
     receipt_bytes = (build_root / "build.json").read_bytes()
@@ -367,9 +375,7 @@ def package(source, sdk, build_root, output):
     require(all(receipt.get(key) == value for key, value in ids.items()), "build receipt belongs to different inputs")
     require(file_digest(build_root / "cargo-artifacts.jsonl") == receipt["compiler_artifacts_sha256"], "Cargo artifact evidence changed")
     built = artifact_records((build_root / "cargo-artifacts.jsonl").read_bytes())
-    files = {}
-    for prefix in ("crates/avm-contract-sdk", "examples", "docs", "scripts", "licenses/upstream", "README.md", "LICENSE.md", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/config.toml", "profiles"):
-        files.update(tracked_files(sdk, prefix))
+    files = sdk_payload(sdk)
     for name in BINARIES:
         data = (build_root / "bin" / name).read_bytes()
         require(digest(data) == receipt["binaries"]["bin/" + name], "binary changed since actual Cargo build")
@@ -379,20 +385,61 @@ def package(source, sdk, build_root, output):
     files["licenses/Acki-Nacki-Node-LICENSE.md"] = (source / "LICENSE.md").read_bytes()
     files["provenance/runtime.Cargo.lock"] = (source / "Cargo.lock").read_bytes()
     tag = f"avm-dev-{ids['source_commit'][:12]}-sdk-{ids['sdk_commit'][:12]}"
-    files["BUILD-MANIFEST.json"] = json_bytes({
-        "schema": "gosh.avm-sdk.release.v2", "bundle_version": "0.7.0", "guest_version": "0.1.1", "release_tag": tag,
+    manifest = {
+        "schema": "gosh.avm-sdk.release.v2", "bundle_version": BUNDLE_VERSION, "guest_version": "0.1.1", "release_tag": tag,
         "ackinacki_repository": "gosh-sh/acki-nacki", "ackinacki_commit": ids["source_commit"],
         "sdk_repository": "gosh-sh/avm-sdk", "sdk_commit": ids["sdk_commit"],
         "wasmtime_profile_sha256": ids["profile_sha256"], "runtime_lock_sha256": ids["lock_sha256"],
         "build_receipt_sha256": digest(files["provenance/build.json"]), "third_party_notices_sha256": digest(files["THIRD-PARTY-NOTICES.json"]),
         "rust_toolchain": "1.98.0", "target": receipt["target"], "cpu": receipt["cpu"], "platform": receipt["platform"],
         "license_scope": {"guest_and_sdk": "LICENSE.md", "host_tools": "licenses/Acki-Nacki-Node-LICENSE.md", "dependencies": "THIRD-PARTY-NOTICES.json"},
-    })
-    files["SHA256SUMS"] = "".join(f"{digest(data)}  {name}\n" for name, data in sorted(files.items())).encode()
+    }
     # No published file, the executables included, may name a private build location.
     private = {form.encode() for path in receipt["path_roots"].values() for form in (path, json.dumps(path)[1:-1])}
     for name, data in files.items():
         require(not any(form in data for form in private), "private build path in published " + name)
+    archive = write_package(files, manifest, output)
+    print(json.dumps({"packaged": tag, "sha256": file_digest(archive),
+                      "private_build_receipt_sha256": digest(receipt_bytes),
+                      "published_build_receipt_sha256": digest(files["provenance/build.json"])}))
+
+
+def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
+    """Package guest sources with the verified 0.7.0 host tools."""
+    clean(sdk)
+    require(file_digest(archive) == expected_sha, "base archive differs from the qualified release")
+    base = verify_archive(archive, checksum, base_tag)
+    manifest = json_object(base["BUILD-MANIFEST.json"])
+    require(manifest["bundle_version"] == "0.7.0", "expected a qualified 0.7.0 base bundle")
+    require(manifest["sdk_commit"] == capture(["git", "rev-parse", "HEAD^"], sdk),
+            "base bundle must match the SDK parent")
+    files = sdk_payload(sdk)
+    profile = "profiles/wasmtime-release-profile.v1"
+    require(files[profile] == base[profile], "a guest hotfix cannot change the runtime profile")
+    for name, data in base.items():
+        if (name.startswith(("bin/", "provenance/", "licenses/third-party/", "licenses/toolchain/"))
+                or name in {"licenses/Acki-Nacki-Node-LICENSE.md", "THIRD-PARTY-NOTICES.json"}):
+            files[name] = data
+    receipt = json_object(base["provenance/build.json"])
+    receipt["host_tools_reuse"] = {
+        "release_tag": base_tag,
+        "archive_sha256": expected_sha,
+        "build_receipt_sha256": manifest["build_receipt_sha256"],
+        "sdk_commit": receipt["sdk_commit"],
+    }
+    sdk_commit = head(sdk)
+    receipt["sdk_commit"] = sdk_commit
+    files["provenance/build.json"] = json_bytes(receipt)
+    tag = f"avm-dev-{manifest['ackinacki_commit'][:12]}-sdk-{sdk_commit[:12]}"
+    manifest.update(bundle_version=BUNDLE_VERSION, release_tag=tag, sdk_commit=sdk_commit,
+                    build_receipt_sha256=digest(files["provenance/build.json"]))
+    result = write_package(files, manifest, output)
+    print(json.dumps({"packaged": tag, "sha256": file_digest(result), "host_tools_reused_from": base_tag}))
+
+
+def write_package(files, manifest, output):
+    files["BUILD-MANIFEST.json"] = json_bytes(manifest)
+    files["SHA256SUMS"] = "".join(f"{digest(data)}  {name}\n" for name, data in sorted(files.items())).encode()
     output.mkdir(parents=True, exist_ok=False)
     archive = output / ARCHIVE
     with archive.open("xb") as destination, gzip.GzipFile(filename="", fileobj=destination, mode="wb", mtime=0) as compressed:
@@ -406,29 +453,35 @@ def package(source, sdk, build_root, output):
                 bundle.addfile(item, io.BytesIO(data))
     checksum = output / (ARCHIVE + ".sha256")
     checksum.write_text(f"{file_digest(archive)}  {ARCHIVE}\n")
-    verify_archive(archive, checksum, tag)
-    # The private receipt in build_root stays the evidence behind this public derivative.
-    print(json.dumps({"packaged": tag, "sha256": file_digest(archive),
-                      "private_build_receipt_sha256": digest(receipt_bytes),
-                      "published_build_receipt_sha256": digest(files["provenance/build.json"])}))
+    verify_archive(archive, checksum, manifest["release_tag"])
+    return archive
 
 
 def main():
     normalize_scratch_environment()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "package"))
-    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument("command", choices=("build", "package", "repackage"))
+    parser.add_argument("--source", type=Path)
     parser.add_argument("--sdk", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--gates", type=Path)
     parser.add_argument("--build-root", type=Path)
+    parser.add_argument("--base-archive", type=Path)
+    parser.add_argument("--base-checksum", type=Path)
+    parser.add_argument("--base-tag")
+    parser.add_argument("--base-sha256")
     args = parser.parse_args()
     if args.command == "build":
-        require(args.gates, "--gates is required")
+        require(args.source and args.gates, "--source and --gates are required")
         build(args.source.resolve(), args.sdk.resolve(), args.output.resolve(), args.gates.resolve())
-    else:
-        require(args.build_root, "--build-root is required")
+    elif args.command == "package":
+        require(args.source and args.build_root, "--source and --build-root are required")
         package(args.source.resolve(), args.sdk.resolve(), args.build_root.resolve(), args.output.resolve())
+    else:
+        require(args.base_archive and args.base_checksum and args.base_tag and args.base_sha256,
+                "--base-archive, --base-checksum, --base-tag and --base-sha256 are required")
+        repackage(args.sdk.resolve(), args.base_archive.resolve(), args.base_checksum.resolve(),
+                  args.base_tag, args.base_sha256, args.output.resolve())
 
 
 if __name__ == "__main__":

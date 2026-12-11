@@ -263,10 +263,20 @@ pub(crate) fn write_message_output(
     bytes: &mut impl OutputWriter,
     output: &MessageOutput,
 ) -> Result<(), EncodeError> {
+    write_message_prefix(bytes, output, 0)?;
+    #[cfg(feature = "event-rings")]
+    encode_event_reads(bytes, &output.outbound_event_reads)?;
+    Ok(())
+}
+
+fn write_message_prefix(
+    bytes: &mut impl OutputWriter,
+    output: &MessageOutput,
+    mut flags: u8,
+) -> Result<(), EncodeError> {
     bytes.write(b"ACMO")?;
     bytes.write(&output.status_code.to_le_bytes())?;
 
-    let mut flags = 0;
     if output.state_update.is_some() {
         flags |= FLAG_HAS_STATE_UPDATE;
     }
@@ -293,8 +303,6 @@ pub(crate) fn write_message_output(
         bytes.write(&upgrade.target_selected_code_id)?;
         bytes.write(&upgrade.expected_code_hash)?;
     }
-    #[cfg(feature = "event-rings")]
-    encode_event_reads(bytes, &output.outbound_event_reads)?;
     Ok(())
 }
 
@@ -1391,5 +1399,64 @@ pub(crate) fn write_burn_output(
     }
     #[cfg(feature = "event-rings")]
     bytes.write(&encoded[reads_at..])?;
+    Ok(())
+}
+
+/// Encodes a message output with optional mint and burn intents, in that order.
+/// Empty lists omit their sections. The host checks mint designation, burn
+/// balances and the execution limits.
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+pub fn encode_mint_burn_output(
+    output: &MessageOutput,
+    mints: &[CurrencyAmount],
+    burns: &[CurrencyAmount],
+) -> Result<Vec<u8>, EncodeError> {
+    validate_message_shape(output, None)?;
+    validate_mints(output, mints)?;
+    validate_burns(output, burns)?;
+    let mut bytes = Vec::new();
+    write_mint_burn_output(&mut bytes, output, mints, burns)?;
+    Ok(bytes)
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "system-mint", feature = "contract-burn"))]
+pub(crate) fn mint_burn_output_len_for(
+    input: &MessageInput<'_>,
+    output: &MessageOutput,
+    mints: &[CurrencyAmount],
+    burns: &[CurrencyAmount],
+) -> Result<usize, EncodeError> {
+    let len = mint_output_len_for(input, output, mints)?;
+    if burns.is_empty() {
+        return Ok(len);
+    }
+    validate_burns(output, burns)?;
+    checked_len(&[len, 2, repeated_len(burns.len(), 20)?])
+}
+
+#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+pub(crate) fn write_mint_burn_output(
+    bytes: &mut impl OutputWriter,
+    output: &MessageOutput,
+    mints: &[CurrencyAmount],
+    burns: &[CurrencyAmount],
+) -> Result<(), EncodeError> {
+    let mut flags = 0;
+    if !mints.is_empty() {
+        flags |= FLAG_HAS_MINT_INTENT;
+    }
+    if !burns.is_empty() {
+        flags |= FLAG_HAS_BURN_INTENT;
+    }
+    write_message_prefix(bytes, output, flags)?;
+    for amounts in [mints, burns].into_iter().filter(|amounts| !amounts.is_empty()) {
+        bytes.write(&len_u16(amounts.len())?.to_le_bytes())?;
+        for amount in amounts {
+            bytes.write(&amount.currency_id.to_le_bytes())?;
+            bytes.write(&amount.amount.to_le_bytes())?;
+        }
+    }
+    #[cfg(feature = "event-rings")]
+    encode_event_reads(bytes, &output.outbound_event_reads)?;
     Ok(())
 }
