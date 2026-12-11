@@ -13,11 +13,18 @@
 - A child deployment that refuses during `init` now returns the remaining
   attached value after the init fee. The parent call commits and the child
   address has no record when its balance reaches zero.
+- The local stand accepts `--identity developer|package-owner|user` when
+  deploying committed code. The default signer is `developer`. Account
+  inspection also reports the retained balances as exact decimal strings.
+  See [local stand options](cli-reference.md#avm-local-stand).
+- The paired runtime's host client accepts an application-provided connection
+  for submission and status. An HTTPS submission requires HTTPS on every
+  producer redirect. See [caller-supplied host connections](network.md#caller-supplied-host-connections).
 
 ## Compatibility
 
 - The host tools use runtime source
-  `ea29051f44ef2cc5c900f84894da7bff8f88d839`. Burn calls on a network require
+  `8fd9a745b2cd7c3b817c2f16842c915bcbd259c9`. Burn calls on a network require
   node support. Older nodes return status 44 on a call that emits a burn.
 - The Wasmtime profile and runtime lockfile match SDK 0.6.9. The guest crate
   remains version `0.1.1` with unchanged default features. Guest builds

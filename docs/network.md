@@ -112,9 +112,9 @@ takes at most 15 seconds in all. A three-phase deploy needs about two minutes of
 
 The output keeps the `outcome` of the send with every status but
 `already_active`, which has none because nothing was sent, so you can read
-the message status again as in [step 6](#step-6-check-the-outcome). The node
-keeps a message status for 10 minutes only: after a long confirmation it may
-no longer know the message, and the account read is then what remains. The
+the message status again as in [step 6](#step-6-check-the-outcome). The node's
+status log has both a 10-minute age limit and a capacity limit. After a long
+confirmation it may no longer know the message. The
 command exits with status 0 only when the message is `consumed` and, with
 `--bm-endpoint`, the confirmation is `desired_state_active`; otherwise with
 status 2. Do not resend a deploy that exits with status 2 before reading the
@@ -152,6 +152,22 @@ avm-local-stand network-status --endpoint "$STATUS_NODE" --message-hash "$MESSAG
 ```
 
 All options are in the [CLI reference](cli-reference.md#network-client).
+
+### Caller-supplied host connections
+
+Host applications built against the runtime source paired with this release
+can call `avm_test_harness::network_client::submit_external_through` and
+`message_status_through`. Each exchange asks the connector to open the
+specified origin by an absolute deadline. An application can authenticate the
+server with its own TLS roots over a relayed byte stream. The application
+terminates TLS and applies the I/O deadline to both directions of the stream.
+
+A producer address without a scheme inherits the current request's scheme.
+An HTTPS submission follows only HTTPS producer origins. On a producer
+redirect the client sends the original signed bytes and BM token, if supplied,
+and reads status by the original message hash. A transport error leaves the
+outcome unknown. The status reader reports local ingress observations such as
+`queued` and `consumed`. Finality comes from the finalized chain.
 
 ## Block Manager attribution
 

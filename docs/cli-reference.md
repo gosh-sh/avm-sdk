@@ -68,7 +68,10 @@ Commands and command-specific options:
 - `deploy`: either `--wasm` + `--acab` + `--descriptor`, or
   `--package-id` + `--selected-code-id`; plus `--salt-hex`, `--init-json`,
   optional `--owner-id` (64 hex digits, default the `user` identity's key),
-  and the timestamp/fee options.
+  and the timestamp/fee options. With `--selected-code-id`,
+  `--identity developer|package-owner|user` selects the signer. Omitting
+  `--identity` selects `developer`. The signer and `--owner-id` are
+  independent. The contract can check the signer's public key during `init`.
 - `call`: `--address`, `--method`, `--args-json`, `--identity`,
   `--extra-currencies`, and the timestamp/fee options. The identity must hold
   the destination's [owner key](owner-key-and-external-calls.md), and
@@ -85,7 +88,10 @@ Commands and command-specific options:
   state.
 - `compact-library`: optional `--package-id`.
 - `inspect`: optional `--account <dapp_id:account_id>`, which returns that
-  account's raw and ABI-decoded state instead of the whole stand; see
+  account's raw and ABI-decoded state and `balances`. The keys in `balances`
+  are decimal currency IDs and the values are decimal strings, including
+  SHELL under `"2"` when present. The same read works on a funded address
+  whose code has yet to be deployed; see
   [inspect ABI and account state](tooling-preview.md#inspect-abi-and-account-state).
 - `events`, `replay`: no command-specific options. `events` prints every
   event of the stand; see
