@@ -1,4 +1,4 @@
-#![cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#![cfg(feature = "mint-burn")]
 
 use avm_contract_sdk::{
     encode_burn_output, encode_message_output, encode_mint_burn_output, encode_mint_output,

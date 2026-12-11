@@ -10,7 +10,7 @@ license = "MIT"
 crate-type = ["cdylib"]
 
 [dependencies]
-avm-contract-sdk = { path = "../../../../crates/avm-contract-sdk", features = ["system-mint", "contract-burn"] }
+avm-contract-sdk = { path = "../../../../crates/avm-contract-sdk", features = ["mint-burn"] }
 
 [profile.release]
 opt-level = "z"

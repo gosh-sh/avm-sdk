@@ -22,4 +22,7 @@ contract-burn = []
 # contract compiles without it and carries no ring code.
 event-rings = []
 
+# The combined entrypoint for a contract that can mint and burn.
+mint-burn = ["system-mint", "contract-burn"]
+
 [dependencies]

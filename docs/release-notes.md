@@ -1,3 +1,25 @@
+# AVM SDK 0.7.2
+
+- Restore the SDK 0.7.0 WASM bytes for existing mint-only and burn-only
+  contracts built with the same inputs. SDK 0.7.1 moved a panic source
+  location embedded in the compiled WASM and could change a contract's
+  code hash even when its execution and output bytes stayed the same.
+- Enable the guest feature `mint-burn` for `MintBurnContract` and
+  `export_mint_burn_contract!`. The feature enables `system-mint` and
+  `contract-burn` and keeps the combined export opt-in. If you adopted the
+  combined export in SDK 0.7.1, update your dependency to enable
+  `mint-burn`. See [mint and burn from one contract](../examples/ecc-burner/README.md#mint-and-burn-from-one-contract).
+
+## Compatibility
+
+- The separate mint-only, burn-only and ordinary guest APIs keep their
+  existing encoding. The bundle keeps the same 0.7.0 host executables,
+  Wasmtime profile and runtime lockfile from
+  `8fd9a745b2cd7c3b817c2f16842c915bcbd259c9`.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.1
 
 - Enable `system-mint` and `contract-burn` together to use

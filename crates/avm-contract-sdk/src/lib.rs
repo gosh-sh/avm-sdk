@@ -292,9 +292,9 @@ macro_rules! export_burn_contract {
     };
 }
 
-#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[cfg(feature = "mint-burn")]
 pub use output::encode_mint_burn_output;
-#[cfg(all(target_arch = "wasm32", feature = "system-mint", feature = "contract-burn"))]
+#[cfg(all(target_arch = "wasm32", feature = "mint-burn"))]
 #[doc(hidden)]
 pub use runtime::dispatch_mint_burn_message;
 
@@ -304,7 +304,7 @@ pub use runtime::dispatch_mint_burn_message;
 /// amounts to burn. Either list may be empty. The runtime checks the mint
 /// designation before crediting mint and debiting burn. `Contract::init`
 /// returns an ordinary message output with neither intent.
-#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[cfg(feature = "mint-burn")]
 pub trait MintBurnContract: Contract {
     fn process_mint_burn_message(
         input: MessageInput<'_>,
@@ -313,9 +313,9 @@ pub trait MintBurnContract: Contract {
 
 /// Exports one AVM message entrypoint for a [`MintBurnContract`].
 ///
-/// Enable both `system-mint` and `contract-burn` and use this macro once.
+/// Enable `mint-burn` and use this macro once.
 /// The optional `arena_bytes = ...` form selects the bounded guest arena.
-#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[cfg(feature = "mint-burn")]
 #[macro_export]
 macro_rules! export_mint_burn_contract {
     ($contract:ty) => {

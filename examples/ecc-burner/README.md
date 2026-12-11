@@ -62,11 +62,11 @@ The rules of a burn:
 
 ## Mint and burn from one contract
 
-Enable both guest features in the contract's manifest.
+Enable the `mint-burn` guest feature in the contract's manifest.
 
 ```toml
 [dependencies]
-avm-contract-sdk = { path = "../../crates/avm-contract-sdk", features = ["system-mint", "contract-burn"] }
+avm-contract-sdk = { path = "../../crates/avm-contract-sdk", features = ["mint-burn"] }
 ```
 
 Implement `MintBurnContract::process_mint_burn_message` and return

@@ -24,7 +24,7 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.7.1"
+BUNDLE_VERSION = "0.7.2"
 
 
 def capture(argv, cwd):
@@ -410,7 +410,7 @@ def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
     require(file_digest(archive) == expected_sha, "base archive differs from the qualified release")
     base = verify_archive(archive, checksum, base_tag)
     manifest = json_object(base["BUILD-MANIFEST.json"])
-    require(manifest["bundle_version"] == "0.7.0", "expected a qualified 0.7.0 base bundle")
+    require(manifest["bundle_version"] == "0.7.1", "expected a verified 0.7.1 base bundle")
     require(manifest["sdk_commit"] == capture(["git", "rev-parse", "HEAD^"], sdk),
             "base bundle must match the SDK parent")
     files = sdk_payload(sdk)
@@ -421,12 +421,9 @@ def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
                 or name in {"licenses/Acki-Nacki-Node-LICENSE.md", "THIRD-PARTY-NOTICES.json"}):
             files[name] = data
     receipt = json_object(base["provenance/build.json"])
-    receipt["host_tools_reuse"] = {
-        "release_tag": base_tag,
-        "archive_sha256": expected_sha,
-        "build_receipt_sha256": manifest["build_receipt_sha256"],
-        "sdk_commit": receipt["sdk_commit"],
-    }
+    reuse = receipt["host_tools_reuse"]
+    require(reuse["release_tag"].startswith(f"avm-dev-{manifest['ackinacki_commit'][:12]}-sdk-"),
+            "host tools must retain their original runtime provenance")
     sdk_commit = head(sdk)
     receipt["sdk_commit"] = sdk_commit
     files["provenance/build.json"] = json_bytes(receipt)
@@ -434,7 +431,7 @@ def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
     manifest.update(bundle_version=BUNDLE_VERSION, release_tag=tag, sdk_commit=sdk_commit,
                     build_receipt_sha256=digest(files["provenance/build.json"]))
     result = write_package(files, manifest, output)
-    print(json.dumps({"packaged": tag, "sha256": file_digest(result), "host_tools_reused_from": base_tag}))
+    print(json.dumps({"packaged": tag, "sha256": file_digest(result), "host_tools_reused_from": reuse["release_tag"]}))
 
 
 def write_package(files, manifest, output):

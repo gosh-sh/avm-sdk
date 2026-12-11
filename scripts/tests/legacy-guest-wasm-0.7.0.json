@@ -1,0 +1,4 @@
+{
+  "scripts/tests/fixtures/legacy-mint": "bfafda9597a74b6e576c37b4431c63795b4a32d8ad8f69255f9e11336f78dc70",
+  "examples/ecc-burner": "7f9a4421f0b88df73de3f774e01e76a1db0e441c0cb38566c09ae2e007435d43"
+}

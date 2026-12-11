@@ -456,7 +456,7 @@ pub fn dispatch_burn_message<T: BurnContract, const N: usize>(
     arena.write_output(output_len, |writer| write_burn_output(writer, &output, &burns))
 }
 
-#[cfg(all(feature = "system-mint", feature = "contract-burn"))]
+#[cfg(feature = "mint-burn")]
 #[doc(hidden)]
 pub fn dispatch_mint_burn_message<T: crate::MintBurnContract, const N: usize>(
     arena: &GuestArena<N>,

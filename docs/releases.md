@@ -12,7 +12,7 @@ local state from one release together; see [compatibility guidance](release-note
 ## Host and guest compiler identities
 
 The native runtime profile and `provenance/build.json` attest the host tools
-built with Rust/Cargo 1.98.0. The SDK 0.7.1 Core-WASM V2 contract builder
+built with Rust/Cargo 1.98.0. The SDK 0.7.2 Core-WASM V2 contract builder
 separately requires guest Rust/Cargo 1.99.1 and records those exact identities
 and `+wide-arithmetic` in `avm-build-provenance.txt`. A native host compiler
 version is not the guest compiler requirement. Keep historical release
@@ -33,7 +33,7 @@ The manifest and build receipt bind the shipped binaries, source identities,
 compiler, profile and runtime lockfile. Release notes describe supported
 platforms, compatibility changes and known limitations.
 
-For the SDK 0.7.1 guest hotfix, the bundle reuses the verified SDK 0.7.0 host
+For the SDK 0.7.2 guest hotfix, the bundle reuses the verified SDK 0.7.0 host
 executables. The `host_tools_reuse` entry in `provenance/build.json` records
 the original release tag, archive hash, build receipt hash and SDK commit.
 
