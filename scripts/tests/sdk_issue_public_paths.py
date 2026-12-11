@@ -111,13 +111,17 @@ def main():
     assert inspect() == struct.pack("<Q", 12), "generated internal dispatch did not run"
     before_topup = stand("inspect")
     before_account = stand("inspect", "--account", address)
-    for shells in (13, 17):
+    topups = (13, 17)
+    for shells in topups:
         assert stand("fund-user", "--address", address, "--shells", shells)["status"] == "ok"
     after_topup = stand("inspect")
     after_account = stand("inspect", "--account", address)
     assert after_account["account_hash"] != before_account["account_hash"]
-    assert {k: v for k, v in after_account.items() if k != "account_hash"} == {
-        k: v for k, v in before_account.items() if k != "account_hash"}
+    shell_currency = "2"
+    expected_balances = dict(before_account["balances"])
+    expected_balances[shell_currency] = str(int(expected_balances[shell_currency]) + sum(topups))
+    assert after_account == {**before_account, "account_hash": after_account["account_hash"],
+                             "balances": expected_balances}
     for key in ("registry_root", "receipts", "cumulative_fee_shells", "accepted_input_count"):
         assert after_topup[key] == before_topup[key], key
     assert len(before_topup["accounts"]) == len(after_topup["accounts"])
