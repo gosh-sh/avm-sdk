@@ -133,3 +133,65 @@ The measuring build is larger than a deployment build, so the stored arena
 covers a deployment build with any owner key. `contract_memory.py` verifies
 each emitted memory section and resource provenance. The builder itself always
 performs two independent clean compilations and compares their admitted bytes.
+
+## Optional regression budget
+
+When a project already captures measurements from a pinned, successful local
+stand journey, it can compare a fresh report with a reviewed baseline in CI.
+This opt-in script reads local JSON files; it does not run the stand, select
+memory settings, or modify any project files.
+
+    python3 scripts/check-resource-budget.py --reference reference.json --candidate candidate.json --policy policy.json
+
+A report contains the following fields (numbers below are illustrative):
+
+```json
+{
+  "schema": 1,
+  "workload_id": "example-v1",
+  "stand_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "journey_calls": 10,
+  "replay_inputs": 25,
+  "roles": {
+    "contract": {
+      "guest_executions": 12,
+      "declared_max_bytes": 393216,
+      "peak_linear_bytes": 131072,
+      "max_reported_fuel": 30000
+    }
+  }
+}
+```
+
+Generate both reports from the same versioned journey, runtime binary and
+profile. Assign `workload_id` from the exact scenario revision or fixture
+hash; update it whenever the workload changes. A per-method `call_methods`
+count object is optional and, if present, must match across reports.
+Each role represents one measured guest module. The baseline and candidate may
+be built from different code revisions but must agree on role names, execution
+counts and declared memory caps. Keep the report producer, scenario identity,
+baseline and policy reviewed independently of candidate code in any required CI
+gate. These comparisons do not authenticate the input data.
+
+Example policy:
+
+```json
+{
+  "minimum_memory_headroom_percent": 25,
+  "maximum_memory_increase_bytes": 0,
+  "maximum_fuel_increase_percent": 5
+}
+```
+
+To also gate observed input sizes, add `maximum_input_increase_bytes` to the
+policy and supply `max_decoded_hex_args_bytes` at the report root and
+`max_guest_input_bytes` per role in both reports. Decoded CLI arguments and
+guest inputs are different measurements; neither is the signed wire size.
+Peak memory is allocated linear memory, not heap usage; FUEL is the maximum
+observed per guest execution, not a transaction fee or a worst-case bound.
+Thresholds are project choices; the example is not an SDK recommendation.
+
+Exit code 0 means PASS, 1 means a measured limit failed, and 2 means invalid
+or incomparable data (INCONCLUSIVE). A pass is limited to the sampled local
+journey; it does not qualify deployments or post-quantum cryptography.
