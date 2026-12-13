@@ -1,3 +1,20 @@
+# AVM SDK 0.7.3
+
+- Fix local stand delivery of requested callbacks when a frozen account refuses
+  a message. The refusal callback keeps the prepaid FUEL and can run without
+  aborting the enclosing call with `InvalidFuelFee`.
+
+## Compatibility
+
+- The bundle rebuilds the host tools from runtime source
+  `3875e2abc74a019e145a1cfd6d69706b574f9bdc`.
+- SDK 0.7.2 local stand state files remain compatible with the bundled Wasmtime
+  profile. The bundle retains the 0.7.2 guest sources, runtime profile and
+  runtime lockfile.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.2
 
 - Restore the SDK 0.7.0 WASM bytes for existing mint-only and burn-only

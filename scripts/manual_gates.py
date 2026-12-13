@@ -238,8 +238,8 @@ def main():
         run("shared-avm-preflight", ["bash", "scripts/check-avm-ci-preflight.sh"],
             environment=preflight_environment(scratch))
         run("engine-format", ["cargo", "fmt", "-p", "avm-wasm-code", "-p", "avm-wasm-executor", "--", "--check"])
-        run("guest-source-parity", ["diff", "-ru", str(sdk / "crates/avm-contract-sdk"), str(source / "node/libs/avm-contract-sdk")])
-        run("profile-parity", ["cmp", str(sdk / "profiles/wasmtime-release-profile.v1"), str(source / "specs/avm-vm/wasmtime-release-profile.v1")])
+        run("release-input-identity", [sys.executable, "-B", str(sdk / "scripts/build-release.py"),
+            "check-inputs", "--source", str(source), "--sdk", str(sdk)])
         run("release-text", [sys.executable, "-B", "scripts/check-release-text.py"], sdk)
         run("installer-regressions", [sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p", "test_*.py", "-v"], sdk, python_tests=True)
         run = runner("sdk", cargo_target)

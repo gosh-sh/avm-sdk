@@ -24,7 +24,10 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.7.2"
+BUNDLE_VERSION = "0.7.3"
+RUNTIME_SOURCE_COMMIT = "3875e2abc74a019e145a1cfd6d69706b574f9bdc"
+HOST_GUEST_TREE = "ef6a3fe22a6d8c49a3c6770c8fb13e6e635288c2"  # SDK 0.7.0
+BUNDLED_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
 
 
 def capture(argv, cwd):
@@ -167,6 +170,8 @@ def verify_registry_source(package, locked, cache=None):
 def identity(source, sdk):
     clean(source)
     clean(sdk)
+    source_commit = head(source)
+    require(source_commit == RUNTIME_SOURCE_COMMIT, "runtime source does not match the release pin")
     profile = source / "specs/avm-vm/wasmtime-release-profile.v1"
     require(profile.read_bytes() == (sdk / "profiles/wasmtime-release-profile.v1").read_bytes(), "source/SDK profile mismatch")
     lock = source / "Cargo.lock"
@@ -177,11 +182,11 @@ def identity(source, sdk):
     for name, key in [("wasmtime", "wasmtime"), ("cranelift-codegen", "cranelift_codegen"), ("wasmparser", "wasmparser")]:
         matches = [p for p in locked if p["name"] == name and p["version"] == fields[key + "_version"]]
         require(len(matches) == 1 and matches[0].get("checksum") == fields[key + "_sha256"], f"profile crate checksum mismatch: {name}")
-    guest = tracked_files(source, "node/libs/avm-contract-sdk")
-    public = tracked_files(sdk, "crates/avm-contract-sdk")
-    require({name.removeprefix("node/libs/avm-contract-sdk/"): data for name, data in guest.items()} ==
-            {name.removeprefix("crates/avm-contract-sdk/"): data for name, data in public.items()}, "guest source parity failed")
-    return dict(source_commit=head(source), sdk_commit=head(sdk), profile_sha256=file_digest(profile), lock_sha256=file_digest(lock))
+    host_guest = capture(["git", "rev-parse", "HEAD:node/libs/avm-contract-sdk"], source)
+    bundled_guest = capture(["git", "rev-parse", "HEAD:crates/avm-contract-sdk"], sdk)
+    require(host_guest == HOST_GUEST_TREE, "runtime guest tree differs from SDK 0.7.0")
+    require(bundled_guest == BUNDLED_GUEST_TREE, "bundled guest tree differs from SDK 0.7.2")
+    return dict(source_commit=source_commit, sdk_commit=head(sdk), profile_sha256=file_digest(profile), lock_sha256=file_digest(lock))
 
 
 def build(source, sdk, output, gates):
@@ -405,7 +410,7 @@ def package(source, sdk, build_root, output):
 
 
 def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
-    """Package guest sources with the verified 0.7.0 host tools."""
+    """Package the SDK 0.7.2 guest hotfix with the verified 0.7.0 host tools."""
     clean(sdk)
     require(file_digest(archive) == expected_sha, "base archive differs from the qualified release")
     base = verify_archive(archive, checksum, base_tag)
@@ -428,7 +433,7 @@ def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
     receipt["sdk_commit"] = sdk_commit
     files["provenance/build.json"] = json_bytes(receipt)
     tag = f"avm-dev-{manifest['ackinacki_commit'][:12]}-sdk-{sdk_commit[:12]}"
-    manifest.update(bundle_version=BUNDLE_VERSION, release_tag=tag, sdk_commit=sdk_commit,
+    manifest.update(bundle_version="0.7.2", release_tag=tag, sdk_commit=sdk_commit,
                     build_receipt_sha256=digest(files["provenance/build.json"]))
     result = write_package(files, manifest, output)
     print(json.dumps({"packaged": tag, "sha256": file_digest(result), "host_tools_reused_from": reuse["release_tag"]}))
@@ -457,10 +462,10 @@ def write_package(files, manifest, output):
 def main():
     normalize_scratch_environment()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "package", "repackage"))
+    parser.add_argument("command", choices=("check-inputs", "build", "package", "repackage"))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--sdk", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--gates", type=Path)
     parser.add_argument("--build-root", type=Path)
     parser.add_argument("--base-archive", type=Path)
@@ -468,6 +473,11 @@ def main():
     parser.add_argument("--base-tag")
     parser.add_argument("--base-sha256")
     args = parser.parse_args()
+    if args.command == "check-inputs":
+        require(args.source, "--source is required")
+        print(json.dumps(identity(args.source.resolve(), args.sdk.resolve()), sort_keys=True))
+        return
+    require(args.output, "--output is required")
     if args.command == "build":
         require(args.source and args.gates, "--source and --gates are required")
         build(args.source.resolve(), args.sdk.resolve(), args.output.resolve(), args.gates.resolve())
