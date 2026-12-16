@@ -15,6 +15,9 @@ def require(test, message):
 
 class Stand:
     def __init__(self, path, sdk):
+        manifest = json.loads((sdk / "BUILD-MANIFEST.json").read_text())
+        self.sdk_version = manifest.get("bundle_version")
+        require(isinstance(self.sdk_version, str) and bool(self.sdk_version), "SDK bundle version missing")
         self.state_path = path / "journey.state"
         self.common = ["--state", self.state_path, "--wasmtime-profile", sdk / "profiles/wasmtime-release-profile.v1"]
         self.exe = sdk / "bin/avm-local-stand"
@@ -109,7 +112,7 @@ class Stand:
         contract_runs = [run for row in captures for run in row["runs"] if run["code_hash"] == blake3(wasm).hexdigest()]
         require(contract_runs and not any(r["rejected_growths"] for r in contract_runs), "no complete contract memory qualification")
         return {"status": "PASS", "scope": "local stand, synthetic assets",
-                "sdk": "0.6.8", "wasm_bytes": len(wasm), "wasm_sha256": hashlib.sha256(wasm).hexdigest(),
+                "sdk": self.sdk_version, "wasm_bytes": len(wasm), "wasm_sha256": hashlib.sha256(wasm).hexdigest(),
                 "checks": self.checks, "end_state": self.state(app),
                 "accepted_replay_inputs": replay["accepted_input_count"],
                 "memory": {"observations": len(contract_runs), "peak_bytes": max(r["peak_bytes"] for r in contract_runs)}}
