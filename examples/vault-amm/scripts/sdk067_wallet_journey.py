@@ -19,7 +19,15 @@ def child(parent,meta,salt,init,descriptor):
  body[104:136]=blake3(descriptor);body[136:168]=owner;body[168:200]=ih
  body[266:268]=le(len(salt),2);body[268:272]=le(len(init),4)
  return address,bytes(body)+salt+init
+def bundle_release_tag(sdk):
+ manifest=json.loads((sdk/'BUILD-MANIFEST.json').read_text())
+ tag=manifest.get('release_tag')
+ if not isinstance(tag,str) or not tag:
+  raise ValueError('SDK release tag missing from build manifest')
+ return tag
+
 def run(sdk,root,main,output,proof_mode=False,scenario=None,council_stress=False):
+ release_tag=bundle_release_tag(sdk)
  spec=importlib.util.spec_from_file_location('original_journey',root/'scripts/e2e.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
  Base=m.Stand
  stress_members=[hashlib.sha256(f'maximum-council-member-{i}'.encode()).hexdigest() for i in range(3)]
@@ -208,7 +216,7 @@ def run(sdk,root,main,output,proof_mode=False,scenario=None,council_stress=False
   spec=importlib.util.spec_from_file_location('capacity_oracle',root/'scripts'/f'{scenario}.py');oracle=importlib.util.module_from_spec(spec);spec.loader.exec_module(oracle)
   oracle.run(sdk,output)
  else:m.run(sdk,output)
- row=json.loads(output.read_text());row['sdk_release']='avm-dev-9771f1638e96-sdk-6adc85f1ff37';row['execution']='actual local-stand WASM; not Shellnet'
+ row=json.loads(output.read_text());row['sdk_release']=release_tag;row['execution']='actual local-stand WASM; not Shellnet'
  row['measured_memory_peaks_by_code']={k:v for instance in instances for k,v in instance.peaks.items()}
  row['tested_artifact_sha256']={k:v for instance in instances for k,v in instance.artifact_hashes.items()}
  if council_stress:row['maximum_configuration_fixture']={'members':5,'distinct_vendors':8,'full_wallet_bindings':13,'synthetic_unexecuted_bindings':10,'note':'Only the original three stand signing identities execute; additional configured roles test maximum decoding/validation work and do not claim independent signed actions.'}
