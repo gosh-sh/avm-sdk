@@ -32,8 +32,8 @@ class ResourceBudgetTests(unittest.TestCase):
             args = []
             for name, value in (("reference", REFERENCE), ("candidate", self.candidate), ("policy", self.policy)):
                 path = Path(work) / f"{name}.json"
-                path.write_text(raw_candidate if name == "candidate" and raw_candidate is not None
-                                else json.dumps(value), encoding="utf-8")
+                raw = raw_candidate if name == "candidate" and raw_candidate is not None else json.dumps(value)
+                path.write_bytes(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
                 args += [f"--{name}", str(path)]
             run = subprocess.run([sys.executable, "-B", str(SCRIPT), *args], capture_output=True,
                                  text=True, timeout=10)
@@ -41,6 +41,14 @@ class ResourceBudgetTests(unittest.TestCase):
         report = json.loads(run.stdout)
         self.assertEqual(report["status"], ("PASS", "FAIL", "INCONCLUSIVE")[expected])
         return report
+
+    def test_oversized_valid_json_is_inconclusive(self):
+        report = self.invoke(2, json.dumps(self.candidate) + " " * (1024 * 1024))
+        self.assertIn("input exceeds 1 MiB", report["reason"])
+
+    def test_invalid_utf8_is_inconclusive(self):
+        report = self.invoke(2, b"\xff")
+        self.assertIn("utf-8", report["reason"])
 
     def test_exact_fuel_boundary_passes(self):
         self.candidate["roles"]["wallet"]["max_reported_fuel"] = 105

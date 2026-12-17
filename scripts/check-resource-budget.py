@@ -117,8 +117,15 @@ def invalid_constant(_value):
     raise ValueError("non-finite JSON value")
 
 
+INPUT_BYTE_LIMIT = 1024 * 1024
+
+
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object,
+    require(path.is_file(), f"not a regular input file: {path.name}")
+    with path.open("rb") as stream:
+        raw = stream.read(INPUT_BYTE_LIMIT + 1)
+    require(len(raw) <= INPUT_BYTE_LIMIT, f"input exceeds 1 MiB: {path.name}")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                       parse_constant=invalid_constant)
 
 

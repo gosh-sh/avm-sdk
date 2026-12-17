@@ -195,3 +195,6 @@ Thresholds are project choices; the example is not an SDK recommendation.
 Exit code 0 means PASS, 1 means a measured limit failed, and 2 means invalid
 or incomparable data (INCONCLUSIVE). A pass is limited to the sampled local
 journey; it does not qualify deployments or post-quantum cryptography.
+
+The optional resource-budget checker accepts UTF-8 JSON regular files up to
+1 MiB per input. Invalid or oversized input is INCONCLUSIVE.
