@@ -417,3 +417,52 @@ fn the_same_recipient_accepts_a_new_request_only_after_settlement() {
     assert_eq!(sim.account(ALICE).balance[1], 0);
     sim.assert_accounting();
 }
+
+#[test]
+fn full_payout_queue_refuses_without_effect_and_recovers_after_settlement() {
+    let mut sim = funded();
+    let before = sim.balance(COL);
+    let mut destinations: Vec<_> = (40..=48).map(Dest::deploy).collect();
+    for dest in &mut destinations {
+        accepted(&dest.bind(addr(POOL)));
+    }
+    let payouts: Vec<_> = destinations[..8]
+        .iter()
+        .map(|dest| dispatch_from(&mut sim, BOB, dest.address, COL, 700))
+        .collect();
+    let pending = sim.state().pending;
+    assert_eq!(pending.len(), 8);
+    let state = sim.state.clone();
+    let vault = sim.vault.clone();
+    failure(
+        &sim.withdraw(BOB, COL, 700, destinations[8].address),
+        avm_lending_market::ERR_CAPACITY,
+    );
+    assert_eq!(sim.state, state);
+    assert_eq!(sim.vault, vault);
+    assert_eq!(sim.outbox.len(), 8);
+
+    // Releasing one slot allows the previously refused operation to be retried.
+    let reply = destinations[0].receive(addr(POOL), &payouts[0]);
+    accepted(&reply);
+    accepted(&sim.settle(destinations[0].address, Settle::Delivered(reply.callback_result_body)));
+    assert_eq!(sim.state().pending, pending[1..]);
+    let last = dispatch_from(&mut sim, BOB, destinations[8].address, COL, 700);
+    assert_eq!(sim.state().pending.len(), 8);
+    let id = |body: &[u8]| u64::from_le_bytes(body[8..16].try_into().unwrap());
+    assert_eq!(id(&last.body), id(&payouts[7].body) + 1);
+    sim.assert_accounting();
+
+    for index in (1..=8).rev() {
+        let payout = if index == 8 { &last } else { &payouts[index] };
+        let dest = &mut destinations[index];
+        let reply = dest.receive(addr(POOL), payout);
+        accepted(&reply);
+        accepted(&sim.settle(dest.address, Settle::Delivered(reply.callback_result_body)));
+        assert_eq!(received_count(&dest.state), Some(1));
+        sim.assert_accounting();
+    }
+    assert!(sim.state().pending.is_empty() && sim.outbox.is_empty());
+    assert_eq!(sim.account(BOB).balance[0], 500_000 - 9 * 700);
+    assert_eq!(sim.balance(COL), before - 9 * 700);
+}

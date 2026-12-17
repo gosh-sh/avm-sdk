@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check and measure the lending path against an adapted PR #32 WASM on SDK 0.6.7."""
+"""Check the Lending Market WASM on the selected, pinned SDK release."""
 
 import argparse
 import hashlib
@@ -12,7 +12,6 @@ import subprocess
 import tempfile
 
 WALLET_FEE_SHELLS = 100_000
-PR_HEAD = "8bb783e37de5d99a24acb3e89d13bdc56ac23d7d"
 
 
 def digest(path):
@@ -25,13 +24,15 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
-def run(sdk, market_dir, wallet_dir, work, corpus=None, full_registry=False, admin_scenario=False, reserve_capacity=None):
+def run(sdk, market_dir, wallet_dir, work, corpus=None, full_registry=False, admin_scenario=False, reserve_capacity=None, expected_sdk="0.6.7"):
     spec = importlib.util.spec_from_file_location("pr32_e2e", market_dir / "scripts/e2e.py")
     original = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(original)
     profile = sdk / "profiles/wasmtime-release-profile.v1"
     release = json.loads((sdk / "BUILD-MANIFEST.json").read_text())
-    require(release["bundle_version"] == "0.6.7", release)
+    require(release["bundle_version"] == expected_sdk, "SDK version does not match expected release")
+    checkout = subprocess.run(["git", "-C", str(market_dir), "rev-parse", "HEAD"], capture_output=True, text=True)
+    pr_head = checkout.stdout.strip() if checkout.returncode == 0 else None
     require(digest(profile) == release["wasmtime_profile_sha256"], "profile digest mismatch")
     state = work / "lending.state"
     trace = work / "execution.tsv"
@@ -545,7 +546,7 @@ def run(sdk, market_dir, wallet_dir, work, corpus=None, full_registry=False, adm
     wasm = market_dir / "contracts/lending/target/avm/contract.wasm"
     return {
         "payee_wasm_sha256": digest(market_dir / "contracts/payee/target/avm/contract.wasm"),
-        "pr_head": PR_HEAD, "sdk_release": release, "market_wasm_bytes": wasm.stat().st_size,
+        "pr_head": pr_head, "sdk_release": release, "market_wasm_bytes": wasm.stat().st_size,
         "market_wasm_sha256": digest(wasm), "profile_sha256": digest(profile),
         "addresses": dict(market=market, lender_wallet=lender_wallet, borrower_wallet=borrower_wallet, payee=payee),
         "capacity": capacity, "admin": admin_results,
@@ -562,6 +563,7 @@ def main():
     parser.add_argument("--wallet", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--capture-vectors", type=Path)
+    parser.add_argument("--expected-sdk", choices=("0.6.7", "0.7.3"), default="0.6.7")
     parser.add_argument("--full-registry", action="store_true")
     parser.add_argument("--admin", action="store_true")
     parser.add_argument("--reserve-capacity", choices=("missing", "existing"))
@@ -569,7 +571,7 @@ def main():
     if sum(map(bool, (args.admin, args.full_registry, args.reserve_capacity))) > 1:
         parser.error("choose one scenario")
     with tempfile.TemporaryDirectory(prefix="avm-lending-fuel-") as temp:
-        outcome = run(args.sdk, args.market, args.wallet, Path(temp), args.capture_vectors, args.full_registry, args.admin, args.reserve_capacity)
+        outcome = run(args.sdk, args.market, args.wallet, Path(temp), args.capture_vectors, args.full_registry, args.admin, args.reserve_capacity, args.expected_sdk)
     args.output.write_text(json.dumps(outcome, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(outcome["admin"] if args.admin or args.reserve_capacity else outcome["withdrawals"], indent=2))
 
