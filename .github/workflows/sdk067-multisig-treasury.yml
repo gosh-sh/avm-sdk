@@ -20,13 +20,11 @@ jobs:
           persist-credentials: false
       - name: Install pinned guest compiler
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
-      - name: Download and verify official pinned SDK
-        run: bash scripts/install-sdk067.sh
-      - name: Native regressions, deployment build and actual local WASM
-        run: bash scripts/check-sdk067.sh
+      - name: Verify pinned SDK 0.7.3 and qualify the integration checkout
+        run: bash scripts/check-sdk073-ci.sh
       - name: Preserve qualification results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sdk067-multisig-treasury-qualification
-          path: examples/multisig-treasury/evidence/sdk067/
+          name: sdk073-multisig-treasury-integration
+          path: examples/multisig-treasury/evidence/sdk073-ci/
