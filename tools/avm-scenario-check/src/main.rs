@@ -11,6 +11,12 @@ const INPUT_LIMIT: u64 = 8 * 1024 * 1024;
 const USAGE: &str = "Usage: avm-scenario-check SCENARIO.json EVIDENCE.json [--summary report.md]";
 
 fn input<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    if !fs::metadata(path)
+        .map_err(|e| e.kind().to_string())?
+        .is_file()
+    {
+        return Err("not a regular file".into());
+    }
     let file = fs::File::open(path).map_err(|e| e.kind().to_string())?;
     if !file.metadata().map_err(|e| e.kind().to_string())?.is_file() {
         return Err("not a regular file".into());
@@ -94,4 +100,23 @@ fn main() -> ExitCode {
         eprintln!("{e}");
         ExitCode::from(2)
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    #[test]
+    fn fifo_input_is_rejected_without_opening_it() {
+        let path = env::temp_dir().join(format!("avm-scenario-fifo-{}", std::process::id()));
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let result = input::<serde_json::Value>(&path);
+        fs::remove_file(path).unwrap();
+        assert_eq!(result.unwrap_err(), "not a regular file");
+    }
 }
