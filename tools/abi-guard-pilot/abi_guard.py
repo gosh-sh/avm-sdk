@@ -279,23 +279,29 @@ def read_limited(file):
     return raw
 
 
-def load(file, sdk_builder):
+def load(file, sdk_builder, expected_sha256=None):
     def invalid(value):
         raise ValueError(f"unsupported JSON number {value}")
     need(file.is_file(), f"not a regular input file: {file}")
+    source = read_limited(file)
+    if expected_sha256 is not None:
+        import hashlib
+        need(re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256) is not None, "invalid baseline SHA-256 pin")
+        need(hashlib.sha256(source).hexdigest() == expected_sha256.lower(), "baseline SHA-256 mismatch")
     if file.suffix == ".acab":
         need(sdk_builder is not None, "ACAB requires --sdk-builder pointing to a trusted local SDK executable")
-        need(file.stat().st_size <= LIMIT, "ACAB exceeds 1 MiB")
         with tempfile.TemporaryDirectory() as work:
+            snapshot = Path(work) / "input.acab"
+            snapshot.write_bytes(source)
             stdout = Path(work) / "abi.json"
             stderr = Path(work) / "error.log"
             with stdout.open("wb") as out, stderr.open("wb") as err:
-                p = subprocess.run([str(sdk_builder.resolve()), "abi", "--acab", str(file.resolve()), "--json"],
+                p = subprocess.run([str(sdk_builder.resolve()), "abi", "--acab", str(snapshot), "--json"],
                                    stdout=out, stderr=err, timeout=15, check=False, cwd=work)
             need(p.returncode == 0, f"SDK failed to decode {file.name} (exit {p.returncode})")
             raw = read_limited(stdout)
     else:
-        raw = read_limited(file)
+        raw = source
     return Schema(json.loads(raw, object_pairs_hook=unique, parse_constant=invalid))
 
 
@@ -303,12 +309,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--baseline-sha256", help="expected SHA-256 of the baseline file bytes")
     parser.add_argument("--sdk-builder", type=Path)
     parser.add_argument("--deny-review", action="store_true", help="also fail CI on required manual review")
     parser.add_argument("--json", action="store_true", help="produce a machine-readable report")
     args = parser.parse_args()
     try:
-        result = compare(load(args.baseline, args.sdk_builder), load(args.candidate, args.sdk_builder))
+        result = compare(load(args.baseline, args.sdk_builder, args.baseline_sha256), load(args.candidate, args.sdk_builder))
     except (ValueError, OSError, TypeError, RecursionError, subprocess.SubprocessError) as exc:
         if args.json:
             print(json.dumps({"status": "inconclusive", "error": str(exc), "scope": SCOPE}))

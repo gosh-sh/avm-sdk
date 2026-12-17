@@ -18,3 +18,8 @@ commit. Keep baseline changes explicit and review them separately. A pass does
 not verify runtime behavior, permissions, FUEL, storage migration or the layout
 inside opaque bytes. Unknown formats fail as inconclusive. The pilot has no
 keys and does not send anything to Shellnet or Mainnet.
+
+Use optional `--baseline-sha256 HEX_DIGEST` to enforce the exact bytes of a
+separately approved baseline. An ACAB is decoded from a private snapshot of
+the same bounded bytes that were checked. The pin establishes byte identity,
+not approval or protocol compatibility by itself.

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from abi_guard import Schema, compare
+from abi_guard import Schema, compare, load
 
 APP = Path(__file__).resolve().parents[1] / "abi_guard.py"
 
@@ -219,3 +219,23 @@ class CLI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PinTests(unittest.TestCase):
+    def test_baseline_raw_pin(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "baseline.json"
+            original = json.dumps(fixture()).encode()
+            path.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            load(path, None, pin)
+            path.write_bytes(original + b" ")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                load(path, None, pin)
+
+    def test_acab_pin_checked_before_decoder(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "baseline.acab"
+            path.write_bytes(b"fixture")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                load(path, None, "0" * 64)
