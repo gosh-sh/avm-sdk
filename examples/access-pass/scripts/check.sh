@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-sdk="$(realpath "${1:?Pass the checksum-verified AVM SDK 0.6.8 root}")"
+sdk="$(realpath "${1:?Pass the checksum-verified AVM SDK bundle root}")"
 out="${2:?Pass a path for the normalized local evidence JSON}"
 test "$(uname -m)" = x86_64
 mkdir -p "$(dirname "$out")"
