@@ -1,0 +1,17 @@
+[package]
+name = "avm-event-ring"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+avm-canonical = { path = "../avm-canonical" }
+avm-config = { path = "../avm-config" }
+avm-event-binary-codec = { path = "../avm-event-binary-codec" }
+avm-event-capnp-codec = { path = "../avm-event-capnp-codec" }
+avm-types = { path = "../avm-types" }
+imbl = { version = "=7.0.2", default-features = false }
+

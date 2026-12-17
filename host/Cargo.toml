@@ -1,0 +1,35 @@
+# Host-side libraries for off-chain programs: the network client and the AVM
+# block, event and message codecs. The crates under `node/libs` and the files
+# `specs/avm-vm/event-log.capnp` and `LICENSE.md` are copied from the AVM
+# runtime source (see PROVENANCE.md); `crates/avm-network-client` is cut from it.
+[workspace]
+resolver = "3"
+members = [
+    "crates/avm-network-client",
+    "node/libs/avm-account-codec",
+    "node/libs/avm-block",
+    "node/libs/avm-canonical",
+    "node/libs/avm-code-registry",
+    "node/libs/avm-config",
+    "node/libs/avm-event-binary-codec",
+    "node/libs/avm-event-capnp-codec",
+    "node/libs/avm-event-ring",
+    "node/libs/avm-external-ingress",
+    "node/libs/avm-message-codec",
+    "node/libs/avm-state-index",
+    "node/libs/avm-types",
+    "node/libs/proof-data",
+    "verification-tests",
+]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.95.0"
+license-file = "LICENSE.md"
+
+[workspace.dependencies]
+ed25519-dalek = { version = "2.1.1", features = ["rand_core", "serde"] }
+rayon = { version = "1.10.0" }
+serde = { version = "1.0.197", features = ["derive"] }
+serde_json = "1.0.114"
+tracing = "0.1.40"

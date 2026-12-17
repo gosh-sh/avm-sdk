@@ -1,0 +1,13 @@
+[package]
+name = "avm-canonical"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+blake3 = "1.8.2"
+rayon.workspace = true
+

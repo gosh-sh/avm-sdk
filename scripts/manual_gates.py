@@ -250,6 +250,15 @@ def main():
         # build leaves out; their clippy and tests also run with all features.
         run("sdk-clippy-all-features", [guest["CARGO"], "clippy", "--locked", "--offline", "--all-targets", "--all-features", "--", "-D", "warnings"], sdk, environment=guest)
         run("sdk-tests-all-features", [guest["CARGO"], "test", "--locked", "--offline", "--all-features", "--", "--test-threads=1"], sdk, tests=True, environment=guest)
+        # The host libraries: the SDK-owned crates are formatted and linted; the
+        # copied runtime crates build as they are (host/PROVENANCE.md).
+        host = sdk / "host"
+        own = ["-p", "avm-network-client", "-p", "avm-host-verification-tests"]
+        run("host-fetch", ["cargo", "fetch", "--locked"], host)
+        run("host-format",["cargo", "fmt", *own, "--", "--check"], host)
+        run("host-clippy", ["cargo", "clippy", "--locked", "--offline", *own, "--all-targets", "--", "-D", "warnings"], host)
+        run("host-build", ["cargo", "build", "--locked", "--offline", "--workspace"], host)
+        run("host-tests", ["cargo", "test", "--locked", "--offline", *own, "--", "--test-threads=1"], host, tests=True)
         for manifest in sorted((sdk / "examples").glob("*/Cargo.toml")):
             # These workspaces own full native, guest, optimizer and application
             # gates below; compiling a virtual root as one WASM package is invalid.

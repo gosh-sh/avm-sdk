@@ -1,0 +1,23 @@
+[package]
+name = "avm-block"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+avm-account-codec = { path = "../avm-account-codec" }
+avm-canonical = { path = "../avm-canonical" }
+avm-code-registry = { path = "../avm-code-registry" }
+avm-config = { path = "../avm-config" }
+avm-event-capnp-codec = { path = "../avm-event-capnp-codec" }
+avm-event-ring = { path = "../avm-event-ring" }
+avm-external-ingress = { path = "../avm-external-ingress" }
+avm-message-codec = { path = "../avm-message-codec" }
+avm-state-index = { path = "../avm-state-index" }
+avm-types = { path = "../avm-types" }
+blake3 = { version = "1.8.2", features = ["rayon"] }
+rayon.workspace = true
+

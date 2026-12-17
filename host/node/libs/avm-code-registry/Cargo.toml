@@ -1,0 +1,16 @@
+[package]
+name = "avm-code-registry"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+avm-canonical = { path = "../avm-canonical" }
+avm-config = { path = "../avm-config" }
+avm-types = { path = "../avm-types" }
+blake3 = "1.8.2"
+imbl = { version = "=7.0.2", default-features = false }
+

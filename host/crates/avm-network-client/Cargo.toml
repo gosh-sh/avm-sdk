@@ -1,0 +1,11 @@
+[package]
+name = "avm-network-client"
+version = "0.7.4"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+serde_json.workspace = true

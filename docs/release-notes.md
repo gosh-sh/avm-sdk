@@ -1,3 +1,36 @@
+# AVM SDK 0.7.4
+
+- Add host libraries for off-chain programs in `host/`: the network client
+  `avm-network-client` and the AVM block, event and message crates
+  `avm-block`, `avm-event-capnp-codec`, `avm-event-binary-codec`,
+  `avm-message-codec`, `avm-config`, `avm-canonical`, `avm-types` and
+  `proof-data`. They send signed external messages and read their status, and
+  check AVM block parts, their commitments and the events and messages they
+  carry. See [host libraries](host-libraries.md).
+- `avm_test_harness::network_client::{Connection, Connect, submit_external,
+  submit_external_through, message_status, message_status_through, bm_token}`
+  of the runtime source are now `avm_network_client::{...}` with the same
+  names, signatures and outcomes. The message builders and the command-line
+  client stay in `avm-local-stand`.
+
+## Compatibility
+
+- The host crates are cut from runtime source
+  `3875e2abc74a019e145a1cfd6d69706b574f9bdc`; `host/PROVENANCE.md` lists every
+  file. They build with Rust 1.98.0, also as static musl builds for x86_64 and
+  aarch64.
+- They verify blocks and events of the current shellnet and blocks of the next
+  node version (runtime source `e8a008ac79de7fe0502f1ffa1afd08cb5beda0c7`),
+  whose block, message and event formats are the same. A block part parses
+  only under the exact config of its network, which includes the Wasmtime
+  profile of the network's node version.
+- The bundle keeps the SDK 0.7.3 host executables, Wasmtime profile and
+  runtime lockfile from `3875e2abc74a019e145a1cfd6d69706b574f9bdc`, and the
+  SDK 0.7.2 guest sources.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.3
 
 - Fix local stand delivery of requested callbacks when a frozen account refuses

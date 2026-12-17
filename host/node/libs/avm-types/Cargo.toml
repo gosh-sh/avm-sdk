@@ -1,0 +1,15 @@
+[package]
+name = "avm-types"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[dependencies]
+
+[features]
+default = ["std"]
+std = []
+timing = ["std"]

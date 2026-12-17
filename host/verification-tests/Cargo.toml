@@ -1,0 +1,22 @@
+[package]
+name = "avm-host-verification-tests"
+version = "0.7.4"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dev-dependencies]
+avm-block = { path = "../node/libs/avm-block" }
+avm-canonical = { path = "../node/libs/avm-canonical" }
+avm-config = { path = "../node/libs/avm-config" }
+avm-event-capnp-codec = { path = "../node/libs/avm-event-capnp-codec" }
+avm-message-codec = { path = "../node/libs/avm-message-codec" }
+avm-types = { path = "../node/libs/avm-types" }
+base64 = "0.22.1"
+proof-data = { path = "../node/libs/proof-data" }
+ruzstd = "0.8.1"
+serde_json.workspace = true

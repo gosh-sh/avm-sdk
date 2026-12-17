@@ -1,0 +1,17 @@
+[package]
+name = "avm-config"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[lib]
+
+[features]
+process-backend-experiment = ["dep:serde"]
+
+[dependencies]
+avm-canonical = { path = "../avm-canonical" }
+serde = { workspace = true, optional = true }
+tracing.workspace = true
+

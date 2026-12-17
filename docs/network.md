@@ -155,9 +155,9 @@ All options are in the [CLI reference](cli-reference.md#network-client).
 
 ### Caller-supplied host connections
 
-Host applications built against the runtime source paired with this release
-can call `avm_test_harness::network_client::submit_external_through` and
-`message_status_through`. Each exchange asks the connector to open the
+Host applications can call `avm_network_client::submit_external_through` and
+`message_status_through` from the SDK's [host libraries](host-libraries.md).
+Each exchange asks the connector to open the
 specified origin by an absolute deadline. An application can authenticate the
 server with its own TLS roots over a relayed byte stream. The application
 terminates TLS and applies the I/O deadline to both directions of the stream.

@@ -24,7 +24,7 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.7.3"
+BUNDLE_VERSION = "0.7.4"
 RUNTIME_SOURCE_COMMIT = "3875e2abc74a019e145a1cfd6d69706b574f9bdc"
 HOST_GUEST_TREE = "ef6a3fe22a6d8c49a3c6770c8fb13e6e635288c2"  # SDK 0.7.0
 BUNDLED_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
@@ -368,7 +368,7 @@ def public_provenance(build_root, receipt):
 
 def sdk_payload(sdk):
     files = {}
-    for prefix in ("crates/avm-contract-sdk", "examples", "docs", "scripts", "licenses/upstream", "README.md", "LICENSE.md", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/config.toml", "profiles"):
+    for prefix in ("crates/avm-contract-sdk", "host", "examples", "docs", "scripts", "licenses/upstream", "README.md", "LICENSE.md", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/config.toml", "profiles"):
         files.update(tracked_files(sdk, prefix))
     return files
 
@@ -410,30 +410,34 @@ def package(source, sdk, build_root, output):
 
 
 def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
-    """Package the SDK 0.7.2 guest hotfix with the verified 0.7.0 host tools."""
+    """Package the SDK sources with the verified 0.7.3 host tools."""
     clean(sdk)
     require(file_digest(archive) == expected_sha, "base archive differs from the qualified release")
     base = verify_archive(archive, checksum, base_tag)
     manifest = json_object(base["BUILD-MANIFEST.json"])
-    require(manifest["bundle_version"] == "0.7.1", "expected a verified 0.7.1 base bundle")
+    require(manifest["bundle_version"] == "0.7.3", "expected a verified 0.7.3 base bundle")
     require(manifest["sdk_commit"] == capture(["git", "rev-parse", "HEAD^"], sdk),
             "base bundle must match the SDK parent")
     files = sdk_payload(sdk)
     profile = "profiles/wasmtime-release-profile.v1"
-    require(files[profile] == base[profile], "a guest hotfix cannot change the runtime profile")
+    require(files[profile] == base[profile], "reused host tools cannot change the runtime profile")
     for name, data in base.items():
         if (name.startswith(("bin/", "provenance/", "licenses/third-party/", "licenses/toolchain/"))
                 or name in {"licenses/Acki-Nacki-Node-LICENSE.md", "THIRD-PARTY-NOTICES.json"}):
             files[name] = data
     receipt = json_object(base["provenance/build.json"])
-    reuse = receipt["host_tools_reuse"]
-    require(reuse["release_tag"].startswith(f"avm-dev-{manifest['ackinacki_commit'][:12]}-sdk-"),
-            "host tools must retain their original runtime provenance")
+    require("host_tools_reuse" not in receipt, "expected host tools built for the base bundle")
+    reuse = receipt["host_tools_reuse"] = {
+        "release_tag": base_tag,
+        "archive_sha256": expected_sha,
+        "build_receipt_sha256": manifest["build_receipt_sha256"],
+        "sdk_commit": receipt["sdk_commit"],
+    }
     sdk_commit = head(sdk)
     receipt["sdk_commit"] = sdk_commit
     files["provenance/build.json"] = json_bytes(receipt)
     tag = f"avm-dev-{manifest['ackinacki_commit'][:12]}-sdk-{sdk_commit[:12]}"
-    manifest.update(bundle_version="0.7.2", release_tag=tag, sdk_commit=sdk_commit,
+    manifest.update(bundle_version=BUNDLE_VERSION, release_tag=tag, sdk_commit=sdk_commit,
                     build_receipt_sha256=digest(files["provenance/build.json"]))
     result = write_package(files, manifest, output)
     print(json.dumps({"packaged": tag, "sha256": file_digest(result), "host_tools_reused_from": reuse["release_tag"]}))
