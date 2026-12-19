@@ -224,13 +224,14 @@ name, and the command resends the message there over HTTPS. The Block Manager
 at `https://shellnet.ackinacki.org` serves reads, not sends: it answers
 `404` to `/v2/avm/messages`.
 
-Shellnet has two system minters, each in its own DApp
+Shellnet has three minters, each in its own DApp
 (`dapp_id = account_id`):
 
 | Currency | ECC id | Account id | Who may call |
 |---|---|---|---|
 | NACKL | 1 | `0c645e8bb3606e494feaabc3c5b185afd572c0b60936030477fcc84cf5d2f812` | Only its owner key |
 | SHELL | 2 | `51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896` | Anyone, with any key |
+| NACKL, SHELL, USDC | 1, 2, 3 | `f722f0ad15ae9cca1e32dd9bb34cd0b89617d3554d0813d6651c8321169ffdd7` (`shellnet.mint_ecc`, see [Shellnet: deployed contracts](shellnet.md#nackl-shell-and-usdc-from-the-ecc-minter)) | Anyone, with any key |
 
 Only these accounts mint on shellnet; no other network designates them.
 

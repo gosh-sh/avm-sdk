@@ -39,6 +39,26 @@ avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org 
 python3 -I "$SDK/examples/wallet/shellnet_read.py" account https://shellnet.ackinacki.org <dapp>:<account>
 ```
 
+### NACKL, SHELL and USDC from the ECC minter
+
+Anyone can also call the shellnet ECC minter
+`f722f0ad15ae9cca1e32dd9bb34cd0b89617d3554d0813d6651c8321169ffdd7`
+(dapp_id = account_id), signed with any key. Its method `shellnet.mint_ecc`
+mints the currency `currency_id` (1 NACKL, 2 SHELL, 3 USDC) and sends it to
+`destination`, also to an address without a contract. Its ABI is
+[`examples/wallet/shellnet-ecc-minter.acab`](../examples/wallet/shellnet-ecc-minter.acab).
+
+```sh
+E=f722f0ad15ae9cca1e32dd9bb34cd0b89617d3554d0813d6651c8321169ffdd7
+avm-local-stand network-call --endpoint https://shellnet-3.testbk.ackinacki.org \
+  --wasmtime-profile "$SDK/profiles/wasmtime-release-profile.v1" --key any.key \
+  --address "$E:$E" --acab "$SDK/examples/wallet/shellnet-ecc-minter.acab" --method shellnet.mint_ecc \
+  --args-json '{"destination":"<dapp>:<account>","amount":5000000,"fuel_fee_shells":1,"method_id":6078889363790058313,"currency_id":3}' \
+  --fuel-fee-shells 100000
+```
+
+The destination then holds `amount` of that currency, here 5000000 USDC.
+
 ## Deploying a contract
 
 Build each contract from its own directory with `avm-contract-build build --manifest-path Cargo.toml` (toolchain
