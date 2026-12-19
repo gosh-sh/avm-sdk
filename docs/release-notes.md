@@ -1,3 +1,19 @@
+# AVM SDK 0.7.6
+
+- [Shellnet: deployed contracts](shellnet.md) describes the shellnet bridge
+  between TVM and AVM: its two endpoints, the 1 SHELL bridge fee, and how to
+  send SHELL from AVM to TVM and from TVM to AVM. The ABI of the deployed TVM
+  endpoint is `examples/wallet/tvm-avm-bridge.abi.json`.
+
+## Compatibility
+
+- Documentation only. The bundle keeps the SDK 0.7.5 host executables,
+  Wasmtime profile and runtime lockfile from runtime source
+  `7df503c0d9af53bc5a152e534224969fdb291c5e`, and the guest sources.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.5
 
 - The network commands of `avm-local-stand` (`network-call`,

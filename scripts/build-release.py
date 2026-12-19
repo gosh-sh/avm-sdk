@@ -24,7 +24,7 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.7.5"
+BUNDLE_VERSION = "0.7.6"
 RUNTIME_SOURCE_COMMIT = "7df503c0d9af53bc5a152e534224969fdb291c5e"
 HOST_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
 BUNDLED_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
@@ -410,12 +410,12 @@ def package(source, sdk, build_root, output):
 
 
 def repackage(sdk, archive, checksum, base_tag, expected_sha, output):
-    """Package the SDK sources with the verified 0.7.3 host tools."""
+    """Package the SDK sources with the verified 0.7.5 host tools."""
     clean(sdk)
     require(file_digest(archive) == expected_sha, "base archive differs from the qualified release")
     base = verify_archive(archive, checksum, base_tag)
     manifest = json_object(base["BUILD-MANIFEST.json"])
-    require(manifest["bundle_version"] == "0.7.3", "expected a verified 0.7.3 base bundle")
+    require(manifest["bundle_version"] == "0.7.5", "expected a verified 0.7.5 base bundle")
     require(manifest["sdk_commit"] == capture(["git", "rev-parse", "HEAD^"], sdk),
             "base bundle must match the SDK parent")
     files = sdk_payload(sdk)

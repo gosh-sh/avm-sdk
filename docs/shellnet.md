@@ -88,8 +88,76 @@ Notes:
 These are publication copies: their code is in the code library, so new instances can deploy with `--committed`. The
 full market (shared contracts deployed by the GOSH multisig, books, user wallets, offers and trades) is not deployed yet.
 
+## TVM and AVM bridge
+
+The bridge moves SHELL between the TVM and AVM sides of shellnet. Its two
+endpoints are:
+
+| Side | Address |
+|---|---|
+| AVM | `863252081c38419430f4b7d2121517f31371f448ff884b2d12d0338513b6a01a` (dapp_id = account_id) |
+| TVM | `0:1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b` |
+
+Each transfer pays a bridge fee of 1 SHELL, 1000000000 in the units of the
+amounts below. Both directions were checked on the current shellnet.
+
+### From AVM to TVM
+
+An AVM contract sends the SHELL to the AVM endpoint's method
+`bridge.send_to_tvm`, with the fee and the amount as value and the TVM
+recipient in the body. With the deployed `wallet` of gosh-sh/dex-do-2.0
+`v1.0.0`, its owner signs `wallet.send`, whose argument is the byte string:
+
+| Bytes | Value |
+|---|---|
+| 32 | endpoint dapp_id, `8632...a01a` |
+| 32 | endpoint account_id, `8632...a01a` |
+| 8 | method id of `bridge.send_to_tvm`, `17508684335746645126` as little-endian u64 |
+| 4 | number of value entries, `1` (u32 little-endian) |
+| 4 + 16 | currency id `2` (SHELL, u32) and the amount plus the fee, for example `1000001000` (u128) |
+| 16 | FUEL reserve of the message, for example `1000000000` (u128) |
+| 4 + 64 | body length `64` (u32) and the body: 32 zero bytes, then the 32-byte TVM account id of the recipient in workchain 0 |
+
+```sh
+W=<dapp_id:account_id of your wallet>
+avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org \
+  --wasmtime-profile "$PROFILE" --key owner.key --address "$W" --acab wallet/contract.acab \
+  --method wallet.send --args-json '"0x<the bytes above in hex>"' --fuel-fee-shells 100000
+```
+
+`wallet/contract.acab` is the ACAB of the wallet's build (see [Deploying a
+contract](#deploying-a-contract)). The recipient `0:<account id>` then holds the
+amount, here 1000, as SHELL; an account without code keeps it.
+
+### From TVM to AVM
+
+Any TVM wallet that can send currencies with a message body can bridge SHELL
+to AVM. It sends to the TVM endpoint `0:1b..1b` a message with:
+
+- `value` 1000000000;
+- currencies `{2: <amount plus the 1 SHELL fee>}`, for example `{2: 1000001000}`;
+- the body of the endpoint's `sendToAvm` with the AVM recipient's `dstDapp` and
+  `dstAccount`. The endpoint's ABI is
+  [`examples/wallet/tvm-avm-bridge.abi.json`](../examples/wallet/tvm-avm-bridge.abi.json),
+  the ABI of the deployed endpoint (code hash
+  `55d41bcf77ef8b1ec632604658c145078475d1c0008fd2207725ea4363d10bb6`).
+
+```sh
+tvm-cli -j body --abi examples/wallet/tvm-avm-bridge.abi.json sendToAvm \
+  '{"dstDapp":"0x<dapp_id>","dstAccount":"0x<account_id>"}'
+```
+
+The output's `Message` field is the body. The AVM recipient `<dapp_id>:<account_id>`
+gets the amount less the 1 SHELL fee, here 1000, also at an address without
+a contract.
+
+The shellnet giver `0000000000000000000000000000000000000000000000000000000000000000::1111111111111111111111111111111111111111111111111111111111111111`
+is such a wallet: its `sendCurrencyWithBody` takes `dest` `0:1b..1b`, `value`,
+`ecc`, `flag` 1 and `body`. Its ABI, with the header `time` and `expire`, is
+`contracts/abi/giver/GiverV3.abi.json` in
+[gosh-sh/ackinacki-kit](https://github.com/gosh-sh/ackinacki-kit).
+
 ## Limitations
 
 - NACKL rewards need the network's designated NACKL minter, which only its owner configures. The mining reward path is
   not available yet.
-- The TVM to AVM bridge is closed at the moment.

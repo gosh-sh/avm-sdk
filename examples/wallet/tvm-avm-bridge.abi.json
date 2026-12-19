@@ -1,0 +1,134 @@
+{
+	"ABI version": 2,
+	"version": "2.4",
+	"header": ["pubkey", "time", "expire"],
+	"functions": [
+		{
+			"name": "constructor",
+			"inputs": [
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "updateCode",
+			"inputs": [
+				{"name":"newCode","type":"cell"},
+				{"name":"cell","type":"cell"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "setAvmEndpoint",
+			"inputs": [
+				{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"name":"endpoint","type":"optional(tuple)"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "setCurrency",
+			"inputs": [
+				{"name":"id","type":"uint32"},
+				{"name":"bridgeable","type":"bool"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "sendToAvm",
+			"inputs": [
+				{"name":"dstDapp","type":"uint256"},
+				{"name":"dstAccount","type":"uint256"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "onAvmMessage",
+			"inputs": [
+				{"name":"version","type":"uint8"},
+				{"name":"avm_src_dapp_id","type":"uint256"},
+				{"name":"avm_src_account_id","type":"uint256"},
+				{"name":"avm_event_hash","type":"uint256"},
+				{"name":"payload","type":"bytes"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "getDetails",
+			"inputs": [
+			],
+			"outputs": [
+				{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"name":"openEndpoint","type":"optional(tuple)"},
+				{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"name":"avmEndpoint","type":"tuple"},
+				{"name":"currencies","type":"map(uint32,bool)"},
+				{"name":"balances","type":"map(uint32,varuint32)"}
+			]
+		}
+	],
+	"events": [
+		{
+			"name": "AvmMessage",
+			"inputs": [
+				{"name":"dst_dapp_id","type":"uint256"},
+				{"name":"dst_account_id","type":"uint256"},
+				{"name":"method_id","type":"uint64"},
+				{"name":"fuel_fee_shells","type":"uint128"},
+				{"name":"payload","type":"bytes"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "SentToAvm",
+			"inputs": [
+				{"name":"sender","type":"address"},
+				{"name":"dstDapp","type":"uint256"},
+				{"name":"dstAccount","type":"uint256"},
+				{"name":"tokens","type":"map(uint32,varuint32)"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "ReceivedFromAvm",
+			"inputs": [
+				{"name":"avmEventHash","type":"uint256"},
+				{"name":"dstDapp","type":"uint256"},
+				{"name":"dstAccount","type":"uint256"},
+				{"name":"tokens","type":"map(uint32,varuint32)"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "AvmEndpointSet",
+			"inputs": [
+				{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"name":"endpoint","type":"optional(tuple)"}
+			],
+			"outputs": [
+			]
+		},
+		{
+			"name": "CurrencySet",
+			"inputs": [
+				{"name":"id","type":"uint32"},
+				{"name":"bridgeable","type":"bool"}
+			],
+			"outputs": [
+			]
+		}
+	],
+	"fields": [
+		{"init":true,"name":"_pubkey","type":"uint256"},
+		{"init":false,"name":"_timestamp","type":"uint64"},
+		{"init":false,"name":"_constructorFlag","type":"bool"},
+		{"init":false,"name":"_ownerPubkey","type":"uint256"},
+		{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"init":false,"name":"_openEndpoint","type":"optional(tuple)"},
+		{"components":[{"name":"dapp","type":"uint256"},{"name":"account","type":"uint256"}],"init":false,"name":"_avmEndpoint","type":"tuple"},
+		{"init":false,"name":"_currencies","type":"map(uint32,bool)"}
+	]
+}
