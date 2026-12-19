@@ -36,6 +36,13 @@ These are developer examples, not audited financial applications. They use
 explicit application assets and require matching tools/profile; an application
 asset such as currency ID 0 is separate from fee-paying SHELL at currency ID 2.
 
+### `access-pass`
+
+Time-limited, scoped permissions for an authenticated full AVM wallet address.
+The SDK wallet and Access Pass run in separate DApps. The fixture checks
+grant, scope, expiry, revocation and stale generations without transferring
+application assets. See the [walkthrough](access-pass/README.md).
+
 ### `deploy-callback-repro` (unreleased)
 
 An executable parent/child regression for ordinary callbacks, successful
