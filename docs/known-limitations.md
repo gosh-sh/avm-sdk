@@ -21,11 +21,14 @@ do instead. Each item links to the page with the details.
 - **GraphQL serves AVM events only.** The Block Manager's GraphQL service
   indexes AVM events, not AVM accounts or messages.
 - **BM public endpoints are still being updated.** Send messages straight to
-  the node; `--bm-endpoint` is optional. See [Shellnet](network.md#shellnet).
-- **Plain HTTP only.** HTTPS is not supported yet. The network commands talk
-  to the node's HTTP API and the Block Manager over plain HTTP, and the URL
-  must name the port, for
-  example `http://shellnet.ackinacki.org:80`; see the
+  the node; `--bm-endpoint` is optional. On shellnet send without it for now:
+  messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. See [Shellnet](network.md#shellnet).
+- **HTTPS uses TLS 1.3 and the public web roots.** The network commands
+  refuse a server that offers only TLS 1.2, a server certificate that the
+  bundled Mozilla root store does not authenticate, and an IPv6 address
+  literal in an `https://` URL. A plain `http://` URL must name the port, and
+  an `http://` node that redirects to a producer named without a port fails:
+  use the node's `https://` API; see the
   [CLI reference](cli-reference.md#network-client).
 
 ## Events

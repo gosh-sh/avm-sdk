@@ -209,7 +209,8 @@ else
 fi
 
 # Real deploy-precheck failures must retain the parent's forwarding transition,
-# return its 17 SHELL, and never execute init or mutate the target. An ordinary
+# return its 17 SHELL and its unused 1000 SHELL reserve, and never execute init
+# or mutate the target. An ordinary
 # callback control cannot establish any of these assertions. The malformed
 # deploy is the captured body with a non-zero reserved field: the sender's
 # output accepts it as a deploy over committed code, and the receiver rejects
@@ -251,7 +252,7 @@ for failure in active malformed wrong-address; do
     if [[ "$request_callback" == 01 ]]; then
       [[ "$(slice "$hex" 0 1)" == 02 ]] || fail "failure callback phase"
       [[ "$(slice "$hex" 4 8)" == 3f000000 ]] || fail "VM_DEPLOY_FAILED status"
-      [[ "$(slice "$hex" 56 64)" == 1100000000000000 ]] || fail "failure did not refund exactly 17 SHELL"
+      [[ "$(slice "$hex" 56 64)" == f903000000000000 ]] || fail "failure did not refund exactly 17 + 1000 SHELL"
     else
       [[ "$(slice "$hex" 0 1)" == 01 ]] || fail "no-handler refund executed callback code"
     fi
@@ -263,9 +264,12 @@ done
 echo "PASS: deploy precheck failures deliver requested status 63 callbacks or no-handler refunds"
 
 # Ordinary calls in the same DApp and across DApps, to a receiver that succeeds
-# or rejects with status 1505, with and without a callback request. A requested
-# callback returns the unused part of the 1000 SHELL cross-DApp reserve
-# (docs/fuel-and-fees.md). The same-DApp child is created by an internal deploy
+# or rejects with status 1505, with and without a callback request. The 1000
+# SHELL reserve is kept on both routes: after a success its unused part goes to
+# the receiver and the callback returns none; after a failure the callback
+# returns it (docs/fuel-and-fees.md "Reserves And DApp Splits"; the runtime
+# follows the AVM rule for an attached reserve, which leaves the failure,
+# refusal and failed-deploy settlement unchanged). The same-DApp child is created by an internal deploy
 # from the parent; the remote one is the externally deployed capture account,
 # the first contract of its own DApp.
 remote="$external_child"
@@ -294,9 +298,12 @@ for destination in "$child" "$remote"; do
         fail "${route} callback count"
       if [[ "$request_callback" == 01 ]]; then
         [[ "$(slice "$hex" 4 8)" == "$expected_status" ]] || fail "${route} callback status"
-        if [[ "$route" == cross-dapp ]]; then
+        if [[ "$expected_status" == 00000000 ]]; then
+          [[ "$(slice "$hex" 56 64)" == 0000000000000000 ]] ||
+            fail "${route} success callback returned value"
+        else
           [[ "$(slice "$hex" 56 64)" != 0000000000000000 ]] ||
-            fail "cross-DApp callback did not return the unused reserve"
+            fail "${route} failure callback did not return the unused reserve"
         fi
       fi
       run "$scenario" inspect | jq -e '.queue.message_count == 0' >/dev/null || fail "${route} queue not empty"

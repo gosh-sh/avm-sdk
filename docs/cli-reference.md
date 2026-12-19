@@ -14,7 +14,7 @@ avm-contract-build build --manifest-path <Cargo.toml>
 
 The contract directory must contain `avm-contract.toml` and its Cargo workspace
 must have a reviewed `Cargo.lock`. Rust/Cargo 1.99.1 is enforced. Successful output is
-written to `target/avm` below that directory. The SDK 0.7.4 builder enables
+written to `target/avm` below that directory. The SDK 0.7.5 builder enables
 `+wide-arithmetic`; its receipt records the exact guest compiler, Cargo and
 target flags. The native host compiler in the release profile is a separate
 identity, Rust/Cargo 1.98.0.
@@ -131,18 +131,21 @@ avm-local-stand network-status --endpoint <url> [--token-file <path>]
   --message-hash <hex>
 ```
 
-- `--endpoint` is the node's HTTP API base URL with its port, for example
-  `http://10.0.0.1:8600`; the commands use plain HTTP and accept only an
-  `http://host:port` URL. On shellnet it is `http://94.156.178.12:8602`; see
+- `--endpoint` is the node's HTTP API base URL: `http://host:port` for a
+  local or private node, for example `http://10.0.0.1:8600`, or
+  `https://host[:port]`, where the port defaults to 443. On shellnet it is a
+  Block Keeper's HTTPS API, for example
+  `https://shellnet-1.testbk.ackinacki.org`; see
   [Shellnet](network.md#shellnet). `--token-file` holds
   the API token that the node may require; it is sent as
   `Authorization: Bearer <token>`.
-- `--bm-endpoint` is a Block Manager's HTTP base URL with its port, for
+- `--bm-endpoint` is a Block Manager's base URL in the same forms, for
   example `http://10.0.0.2:8600`; on shellnet
-  `http://shellnet.ackinacki.org:80`. The command reads the BM's current attribution token
+  `https://shellnet.ackinacki.org`. The command reads the BM's current attribution token
   with `GET /v2/avm/bm_token` and sends it with the message in
   `bm_auth_token`; it fails without sending when the BM gives no token. The
-  option is optional; BM public endpoints are still being updated. The
+  option is optional; BM public endpoints are still being updated. On
+  shellnet send without it for now: messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. The
   API token of `--token-file` is not sent to the BM. See
   [Block Manager attribution](network.md#block-manager-attribution).
 - `--key` and `--package-owner-key` name an ed25519 key file: the 32-byte
@@ -172,9 +175,16 @@ avm-local-stand network-status --endpoint <url> [--token-file <path>]
 
 A command sends the message with `POST /v2/avm/messages`. When the node
 answers `WRONG_PRODUCER`, `NOT_BLOCK_PRODUCER` or `THREAD_MISMATCH`, it sends
-the same bytes to the first producer the answer names. It then reads
+the same bytes to the first producer the answer names. A producer named
+without a scheme takes the scheme of the request; over HTTPS a producer named
+without a port takes port 443, and over HTTP the producer must name its port.
+A request over HTTPS follows
+only an HTTPS producer. HTTPS connections use TLS 1.3 and check the server
+certificate against the public web roots bundled with the command (Mozilla's
+root store). It then reads
 `GET /v2/avm/messages/{message_hash}` every 0.5 seconds while the message is
-`queued`, and stops 10 seconds after its `expire_at`: a node removes an
+`queued` or the node answers `404` (it may not list the message yet), and stops
+10 seconds after its `expire_at`: a node removes an
 expired message from its queue only when the next message arrives for the
 same thread, so the status can stay `queued` after `expire_at`. The result's `outcome` holds
 `message_hash`, `status`, `error`, `http_status`, the final `url` and the

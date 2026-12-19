@@ -10,10 +10,11 @@ sdk_home="${AVM_SDK_HOME:-${HOME}/.local/share/avm-sdk}"
 build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
-node="${AVM_SHELLNET_NODE:-http://94.156.178.12:8602}"
+node="${AVM_SHELLNET_NODE:-https://shellnet-1.testbk.ackinacki.org}"
 # Optional: a Block Manager for BM attribution and the deploy confirmation of
-# network-deploy, for example http://shellnet.ackinacki.org:80. Without it the
-# messages go to the node unattributed.
+# network-deploy. Without it the messages go to the node unattributed. Leave it
+# unset on shellnet for now: messages with a BM token are currently queued but
+# not executed there, a known issue under investigation.
 bm="${AVM_SHELLNET_BM:-}"
 reader="${AVM_SHELLNET_READER:-https://shellnet.ackinacki.org}"
 # The work directory keeps the key files and every command's JSON output; a

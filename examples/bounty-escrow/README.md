@@ -22,8 +22,8 @@ value of the client wallet's `wallet.send`. Wrong currencies and mixed
 funding are rejected. Payouts and refunds carry this same ID and exact amount.
 
 SHELL (ECC 2) funds execution separately. A fee donation is an internal topup
-message, for example from a wallet, carrying only SHELL. A successful callback may return unused FUEL
-fees as SHELL; a failed callback must return exact principal plus optional
+message, for example from a wallet, carrying only SHELL. From SDK 0.7.5 the unused FUEL of a
+successful delivery goes to its receiver, so a successful callback returns none; a failed callback must return exact principal plus optional
 SHELL. The operating-reserve precheck is not a complete fee/rent estimator;
 the runtime enforces actual fees and route requirements.
 

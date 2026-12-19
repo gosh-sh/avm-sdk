@@ -35,7 +35,8 @@ exactly one requested successful-deploy callback, an empty queue and replay.
 They also cover active-target, malformed (a non-zero reserved field) and
 wrong-address pre-init rejections,
 with and without callbacks: status 63 when requested, unchanged target/registry
-and init effects, and returned transferred SHELL. These funded cases cover
+and init effects, and returned transferred SHELL and unused reserve (see
+[reserves and DApp splits](../../docs/fuel-and-fees.md#reserves-and-dapp-splits)). These funded cases cover
 incurred fees independently of the transferred value. The example is a
 functional regression, not a financial authorization template or performance
 benchmark; it does not prove the sender's current code identity.

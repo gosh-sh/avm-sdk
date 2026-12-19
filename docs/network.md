@@ -12,7 +12,8 @@ You need:
 
 - the contract's `contract.wasm`, `contract.acab` and `contract.descriptor`
   from `avm-contract-build build`; see [Getting Started](getting-started.md#build-a-contract);
-- the node's HTTP API base URL, for example `http://10.0.0.1:8600`, and its
+- the node's HTTP API base URL, for example `http://10.0.0.1:8600` or
+  `https://shellnet-1.testbk.ackinacki.org`, and its
   API token file if the node requires one; pass it with
   `--token-file <path>`;
 - ed25519 key files: one that signs the deploy, the owner key that will sign
@@ -192,30 +193,36 @@ sends it with the message. It fails without sending when the BM gives no
 token. On a network that accepts unattributed messages, as shellnet does, a
 message whose token the network does not accept, for example the token of a
 BM the network does not license, still executes, without attribution. A
-message without `--bm-endpoint` is not attributed.
+message without `--bm-endpoint` is not attributed. Current shellnet does not
+follow this rule yet; see [Shellnet](#shellnet).
 
 ## Shellnet
 
-Shellnet is the public test network. Its AVM values:
+Shellnet is the public test network. [Shellnet: deployed contracts](shellnet.md)
+lists the contracts deployed there. Its AVM values:
 
 | Value | Shellnet |
 |---|---|
-| Node HTTP API (`--endpoint`), sends and message status | `http://94.156.178.12:8602` |
-| Block Manager (`--bm-endpoint`, optional) | `http://shellnet.ackinacki.org:80` |
+| Node HTTP API (`--endpoint`), sends and message status | A Block Keeper's HTTPS API: `https://shellnet-1.testbk.ackinacki.org` |
+| Block Manager (`--bm-endpoint`, optional) | `https://shellnet.ackinacki.org` |
 | Account and event reads | `https://shellnet.ackinacki.org`: `GET /v2/account` and GraphQL `POST /graphql` |
 | Network id (`--network-id`) | The bundle's default, 32 bytes of `0x22`: omit the option |
 | API token (`--token-file`) | Not needed: sends, status and reads take no token |
 
 BM public endpoints are still being updated. Send every message straight to
 the node: `--endpoint` alone works, and shellnet accepts messages without BM
-attribution. `--bm-endpoint` is optional: it adds BM attribution and the
+attribution. For now send without `--bm-endpoint`: messages with a BM token
+are currently queued but not executed on shellnet, a known issue under
+investigation. `--bm-endpoint` is optional: it adds BM attribution and the
 [deploy confirmation](#step-4-deploy), and needs a Block Manager that serves
 `GET /v2/avm/bm_token`; without one the command fails before it sends.
 Account and event reads use `https://shellnet.ackinacki.org`.
 
-The network commands speak plain HTTP and need the port in the URL, so give
-`--endpoint` and `--bm-endpoint` exactly as above. The Block Manager serves
-reads, not sends: `/v2/avm/messages` is on the node only.
+Send messages to a Block Keeper's `https://` API as above. A Block Keeper
+that does not produce the message's thread answers with the producer's host
+name, and the command resends the message there over HTTPS. The Block Manager
+at `https://shellnet.ackinacki.org` serves reads, not sends: it answers
+`404` to `/v2/avm/messages`.
 
 Shellnet has two system minters, each in its own DApp
 (`dapp_id = account_id`):
@@ -237,7 +244,7 @@ with any key file; the minter pays for the call itself. The minter's ABI is
 
 ```bash
 MINTER=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
-avm-local-stand network-call --endpoint http://94.156.178.12:8602 \
+avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org \
   --wasmtime-profile "$AVM_PROFILE" --key any.key \
   --address "$MINTER:$MINTER" \
   --acab examples/wallet/shellnet-shell-minter.acab --method shellnet.mint \
@@ -360,9 +367,8 @@ It needs the bundle's `avm-contract-build`, `avm-local-stand` and profile, as
 the [wallet example](../examples/wallet/README.md) does, plus `jq` and
 Python 3.11+. `AVM_SHELLNET_WORK` keeps the keys and every command's JSON
 output; a new directory gives new keys and a new wallet. The messages go
-straight to the node without BM attribution; set
-`AVM_SHELLNET_BM=http://shellnet.ackinacki.org:80` to attribute them and have
-`network-deploy` confirm the deploy. The account and event checks always read
+straight to the node without BM attribution. Leave `AVM_SHELLNET_BM` unset for
+now: messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. The account and event checks always read
 `https://shellnet.ackinacki.org`.
 
 Set `AVM_SHELLNET_PUBLISH=1` when this exact wallet build is not published on

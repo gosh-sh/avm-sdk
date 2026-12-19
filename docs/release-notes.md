@@ -1,3 +1,54 @@
+# AVM SDK 0.7.5
+
+- The network commands of `avm-local-stand` (`network-call`,
+  `network-deploy`, `network-status` and their `--bm-endpoint` reads) accept
+  `https://host[:port]` URLs, with port 443 by default, besides
+  `http://host:port`. They check the server certificate against the bundled
+  Mozilla root store and use TLS 1.3. A producer redirect to a host named
+  without a scheme follows the scheme of the request, so a send to a
+  Block Keeper's HTTPS API is resent to the producer over HTTPS; an HTTPS
+  request never follows a plain HTTP producer. See the
+  [CLI reference](cli-reference.md#network-client).
+- After the node accepts a message, the network commands keep reading its
+  status while the node answers `404`, as while it is `queued`, until 10
+  seconds after `expire_at`.
+- Shellnet values change to its HTTPS endpoints: send messages to a Block
+  Keeper, for example `https://shellnet-1.testbk.ackinacki.org`, without
+  `--bm-endpoint` for now, and use `https://shellnet.ackinacki.org` for
+  reads. See
+  [Shellnet](network.md#shellnet). `examples/wallet/shellnet-quickstart.sh`
+  uses these values by default. [Shellnet: deployed contracts](shellnet.md)
+  lists the contracts deployed on shellnet and how to deploy there.
+- The local stand keeps a FUEL reserve that a contract attaches to an
+  outbound message (`fuel_fee_shells > 0`) also on a local-free route and
+  debits it from the sender once. After a successful execution of an
+  ordinary internal message the receiver gets the unused part of the reserve,
+  the whole reserve when the execution ran free, instead of the callback or a
+  burn. Failures, refusals and failed deploys keep the earlier settlement.
+  See [reserves and DApp splits](fuel-and-fees.md#reserves-and-dapp-splits).
+
+## Compatibility
+
+- The host tools and local stand are built from runtime source
+  `7df503c0d9af53bc5a152e534224969fdb291c5e`. The bundled Wasmtime profile
+  binds its `Cargo.lock` (`cargo_lock_sha256`); its other values match
+  SDK 0.7.4.
+- SDK 0.7.5 does not open a local stand state created with SDK 0.7.4: the
+  state records the configuration hash of the stand that created it, and
+  the profile identity changed. Run `avm-local-stand init` with a new
+  `--state` path and the SDK 0.7.5 profile, then fund, deploy and set up the
+  contracts again as in [Getting Started](getting-started.md#initialize-the-stand).
+- Message bytes, signatures and message hashes do not depend on the profile:
+  a message built by SDK 0.7.5 is the one SDK 0.7.4 builds for the same
+  inputs.
+- The guest SDK sources are those of SDK 0.7.2. Contracts built from the
+  same source keep their WASM, ACAB and descriptor bytes and their code hash.
+- The host library crates in `host/` are unchanged from SDK 0.7.4;
+  `avm_network_client` still opens HTTPS only through a caller's connector.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.4
 
 - Add host libraries for off-chain programs in `host/`: the network client

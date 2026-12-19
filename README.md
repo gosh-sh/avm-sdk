@@ -18,7 +18,7 @@ Production AVM runtime source remains in the private Acki Nacki repository.
 Every release records the exact source commit and SHA-256 hashes of all shipped
 files.
 
-SDK 0.7.4 runs Core-WASM V2 contracts on Wasmtime 48.0.8 and builds them with
+SDK 0.7.5 runs Core-WASM V2 contracts on Wasmtime 48.0.8 and builds them with
 guest Rust/Cargo 1.99.1. Follow the documentation included with the exact
 installed bundle. Native runtime tools have their separate Rust/Cargo 1.98.0
 build identity in the profile and provenance. Earlier releases retain their own
@@ -29,7 +29,7 @@ profiles and compilers.
 Requirements: Linux x86-64-v3, the binary's declared GNU libc version, Bash,
 Python 3.11+, `gh`, `jq`, and Rust/Cargo 1.99.1 with the wasm32 target.
 Use the tools, profile and documentation from the same bundle. These
-instructions require the matching SDK 0.7.4 Core-WASM V2 bundle; keep older
+instructions require the matching SDK 0.7.5 Core-WASM V2 bundle; keep older
 release tools and retained state together.
 
 Set `RELEASE_TAG` to the matching immutable published tag before downloading:
@@ -63,6 +63,7 @@ the page that answers your question.
 | [SDK Tooling](docs/tooling-preview.md) | How do I generate bindings, inspect ABI and account state, build reproducibly? |
 | [Contract Deploy](docs/contract-deploy.md) | How does a deploy work on a network, and what does it cost? |
 | [From The Local Stand To A Network](docs/network.md) | How do I deploy and call on a network, and what can I read back from it? |
+| [Shellnet: Deployed Contracts](docs/shellnet.md) | What is deployed on shellnet, and how do I get SHELL and deploy there? |
 | [Host Libraries](docs/host-libraries.md) | How does an off-chain program send messages and verify blocks and events? |
 | [Message Statuses And Common Errors](docs/statuses-and-errors.md) | What does this status or error mean, and what do I do? |
 | [Known Limitations](docs/known-limitations.md) | What does this release not do? |

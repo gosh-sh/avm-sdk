@@ -24,9 +24,9 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.7.4"
-RUNTIME_SOURCE_COMMIT = "3875e2abc74a019e145a1cfd6d69706b574f9bdc"
-HOST_GUEST_TREE = "ef6a3fe22a6d8c49a3c6770c8fb13e6e635288c2"  # SDK 0.7.0
+BUNDLE_VERSION = "0.7.5"
+RUNTIME_SOURCE_COMMIT = "7df503c0d9af53bc5a152e534224969fdb291c5e"
+HOST_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
 BUNDLED_GUEST_TREE = "88001871969a8e2271f64e8160d56a1964eacf49"  # SDK 0.7.2
 
 
@@ -184,7 +184,7 @@ def identity(source, sdk):
         require(len(matches) == 1 and matches[0].get("checksum") == fields[key + "_sha256"], f"profile crate checksum mismatch: {name}")
     host_guest = capture(["git", "rev-parse", "HEAD:node/libs/avm-contract-sdk"], source)
     bundled_guest = capture(["git", "rev-parse", "HEAD:crates/avm-contract-sdk"], sdk)
-    require(host_guest == HOST_GUEST_TREE, "runtime guest tree differs from SDK 0.7.0")
+    require(host_guest == HOST_GUEST_TREE, "runtime guest tree differs from SDK 0.7.2")
     require(bundled_guest == BUNDLED_GUEST_TREE, "bundled guest tree differs from SDK 0.7.2")
     return dict(source_commit=source_commit, sdk_commit=head(sdk), profile_sha256=file_digest(profile), lock_sha256=file_digest(lock))
 

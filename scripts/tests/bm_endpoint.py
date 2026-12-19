@@ -175,9 +175,10 @@ def main():
         status, value, _, _ = deploy(sdk, stand, key, "0f", refuse=True)
         assert status == 2 and value["outcome"]["status"] == "refused", value
         assert value["outcome"]["error"]["data"]["producers"] == ["10.0.0.3:8600"], value
-        # An endpoint that is not plain HTTP gets the binary's own error, as without the option.
+        # An https:// endpoint is opened over TLS: a plain HTTP server fails the
+        # handshake, and nothing is posted.
         status, stderr, requests = deploy(sdk, stand, key, "0e", scheme="https")
-        assert status == 2 and "only http://" in stderr, stderr
+        assert status == 2 and "POST https://" in stderr, stderr
         assert not any(method == "POST" for method, _, _ in requests), requests
     result = {"passed": True, "cases": ["confirmed-deploy", "already-active", "producer-redirect", "refusal", "https-endpoint"]}
     args.output.parent.mkdir(parents=True, exist_ok=True)

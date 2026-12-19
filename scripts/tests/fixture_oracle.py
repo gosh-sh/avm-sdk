@@ -287,10 +287,10 @@ def expected_journey(bundle, label, identities, transcript, times, current):
     artifacts = [{key: (bundle / "examples" / name / "target/avm" / ("contract." + key)).read_bytes()
                   for key in ("wasm", "acab", "descriptor")} for name in names]
     # A patch message to message-isolated code (descriptor byte 0 is the
-    # execution mode) in the sender's DApp takes the local-free route: it
-    # carries no FUEL fee and the sender's reserve is not debited.
-    if batch and artifacts[receiver_index]["descriptor"][0] == 0:
-        batch_reserve = 0
+    # execution mode) in the sender's DApp takes the local-free route. It keeps
+    # its attached reserve, the sender is debited once, and the successful
+    # receiver gets the whole reserve (docs/fuel-and-fees.md, SDK 0.7.5).
+    receiver_reserve = batch_reserve if batch and artifacts[receiver_index]["descriptor"][0] == 0 else 0
     codes = [h(item["wasm"]) for item in artifacts]
     descriptors = [h(item["descriptor"]) for item in artifacts]
     abis = [h(b"AVM_ABI" + item["acab"]) for item in artifacts]
@@ -517,7 +517,7 @@ def expected_journey(bundle, label, identities, transcript, times, current):
         receiver = le(65536, 4) + le(1, 8) + bytes(65528)
         # The forward at lt + 1 produced the delivery at lt + 2.
         account(first, selections[0], 63, sender_shells, {7: 29}, bytes(sender) + user, lt + 2, deploys + 3)
-        account(second_address, selections[receiver_index], 37, 1_000_000 - 10 - (39 + 20 + 65540), {7: 11},
+        account(second_address, selections[receiver_index], 37, 1_000_000 - 10 - (39 + 20 + 65540) + receiver_reserve, {7: 11},
                 receiver, lt + 3, deploys + 3)
     else:
         status = {"trap": 30, "out-of-fuel": 31, "invalid-event": 44}.get(label, 0)

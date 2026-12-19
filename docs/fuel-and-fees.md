@@ -67,19 +67,20 @@ fees, name fees, or other protocol operations that have their own prices.
 A contract may set a non-zero `fuel_fee_shells` reserve on a same-DApp outbound
 intent even while source and destination are currently local.
 
-The runtime resolves the actual route before committing the canonical message:
+The committed message keeps the attached reserve on every route, and the
+sender is debited for it once:
 
-- if the route is local-free, the committed message contains
-  `fuel_fee_shells = 0` and the proposed reserve is not debited;
-- if a split makes the route chargeable, the committed message contains the
-  proposed reserve and the paid-route rules apply;
+- on a local-free route the receiver runs free: the reserve does not make the
+  execution paid, and on success the receiver gets the whole reserve;
+- if a split makes the route chargeable, the paid-route rules apply, and on
+  success the receiver gets the unused part of the reserve;
 - if a chargeable route has no sufficient reserve, it fails before receiver
   WASM starts.
 
-This allows one contract intent to remain valid across a future split without
-charging the common local path. Applications that require delivery after a
-possible split should propose a sufficient reserve instead of relying on the
-current topology remaining local.
+A message without an attached reserve carries `fuel_fee_shells = 0`, debits
+nothing and is delivered free on a local route. Applications that require
+delivery after a possible split should attach a sufficient reserve instead of
+relying on the current topology remaining local.
 
 ## Operation prices in SDK 0.5.0
 
@@ -144,10 +145,11 @@ unused_shells = fuel_fee_shells - charged_shells
 The sender prepays the reserve when the outbound message is materialized. The
 receiver does not debit the same reserve again.
 
-If a callback was requested, unused reserve is returned to the original sender
-through the callback as ordinary SHELL value. Without a callback, unused
-reserve is burned. AVM does not create an automatic refund message solely to
-return unused reserve.
+After a successful execution of an ordinary internal message the receiver gets
+the unused reserve. Otherwise, if a callback was requested, unused reserve is
+returned to the original sender through the callback as ordinary SHELL value;
+without a callback, unused reserve is burned. AVM does not create an automatic
+refund message solely to return unused reserve.
 
 Fixed delivery and callback fees are separate from `fuel_fee_shells`. A
 chargeable message may therefore debit transferred SHELL, the FUEL reserve, and
@@ -270,8 +272,10 @@ must not represent it as `vmSHELL` or infer it from `fuel_fee_shells`.
 - Use `extra[currency_id = 2]` only for SHELL that the destination should
   receive as value.
 - Give same-DApp outbounds a reserve when they must continue working after a
-  DApp split. The local-free path will not charge it.
-- Request a callback when unused reserve must return to the sender.
+  DApp split. The local-free path does not charge it; the sender is debited
+  once and a successful receiver gets the reserve.
+- Request a callback when the unused reserve of a failed delivery must return
+  to the sender; after a success it goes to the receiver.
 - Simulate against the same AVM configuration, code, input, and account state
   when estimating `fuel_used` and `pages_at_end`.
 - Size paid reserves for compute FUEL plus the memory payment of the ending

@@ -18,7 +18,8 @@ may add `2:10000`. An external never carries value. Other assets are rejected.
 Claims send the stored member's exact principal amount and immutable destination.
 
 SHELL (ECC 2) funds execution separately. The topup method accepts only positive
-SHELL. Success callbacks may return unused FUEL as SHELL; failures must return
+SHELL. From SDK 0.7.5 the unused FUEL of a successful delivery goes to its
+receiver, so a success callback returns none; failures must return
 exact pending ECC 0 principal plus optional SHELL. Actual rent, delivery,
 callback and route charges remain runtime-enforced; the reserve precheck does
 not estimate all fees.
