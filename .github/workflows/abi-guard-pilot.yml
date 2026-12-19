@@ -1,0 +1,39 @@
+name: AVM ABI Guard pilot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/abi-guard-pilot.yml'
+      - 'tools/abi-guard-pilot/**'
+      - 'examples/revenue-hub/contracts/vault/**'
+      - 'examples/revenue-hub/core/**'
+      - 'crates/avm-contract-sdk/**'
+  pull_request:
+    paths:
+      - '.github/workflows/abi-guard-pilot.yml'
+      - 'tools/abi-guard-pilot/**'
+      - 'examples/revenue-hub/contracts/vault/**'
+      - 'examples/revenue-hub/core/**'
+      - 'crates/avm-contract-sdk/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Fetch and verify the SDK 0.6.8 release
+        working-directory: ${{ runner.temp }}
+        run: |
+          url=https://github.com/gosh-sh/avm-sdk/releases/download/avm-dev-11451d4a83c8-sdk-072352bac1c6/avm-sdk-linux-x86_64.tar.gz
+          curl -fLSs --retry 2 --max-time 180 "$url" -o avm-sdk-linux-x86_64.tar.gz
+          printf '%s  %s\n' 64075ed80d74058a663defe008e5786c05bca86a2d32b19f18cb6a29c0ae8efa avm-sdk-linux-x86_64.tar.gz | sha256sum --check
+          tar --no-same-owner -xzf avm-sdk-linux-x86_64.tar.gz
+      - name: Check only the Revenue Hub Vault ABI
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: bash tools/abi-guard-pilot/check.sh "$RUNNER_TEMP/avm-sdk-linux-x86_64"
