@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "source_commit": "072352bac1c682505625d60ed6b92ce6618db63c",
+  "sdk_commit": "072352bac1c682505625d60ed6b92ce6618db63c",
+  "message_address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "external_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "callback_address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "cause_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "earliest_time": 1796418975,
+  "latest_time": 1796419000,
+  "expected_status": 0,
+  "accounts": [
+    {
+      "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "code_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "balances": [
+        {
+          "ecc": 2,
+          "min_before": "11000000",
+          "max_before": "11000000",
+          "min_after": "10800000",
+          "max_after": "11000000"
+        }
+      ]
+    }
+  ]
+}

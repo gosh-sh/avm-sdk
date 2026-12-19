@@ -1,0 +1,20 @@
+name: AVM Scenario Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - run: bash tools/avm-scenario-check/scripts/check.sh
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+          SCENARIO_REPORT_DIR: ${{ runner.temp }}/scenario-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avm-scenario-check
+          path: ${{ runner.temp }}/scenario-check/
