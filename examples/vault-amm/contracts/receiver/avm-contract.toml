@@ -1,0 +1,119 @@
+[descriptor]
+owner_key_offset = 8
+execution_mode = "message_isolated"
+state_schema_id = "3e7780e0503644ed7b52377e7727f23b8801a71062b2783ef5b6b994199ad5ea"
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "state"
+len = 6336
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "address_bytes"
+len = 64
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "reject_flag"
+len = 1
+
+[[abi.types]]
+id = 4
+kind = "fixed_bytes"
+name = "payout_receipt"
+len = 32
+
+[[abi.methods]]
+name = "vault.receiver.bind"
+input_type_id = 2
+
+[[abi.methods]]
+name = "vault.receiver.reject"
+input_type_id = 3
+
+[[abi.methods]]
+name = "vault.receiver.receive"
+input_type_id = 4
+
+[[abi.errors]]
+status_code = 2200
+name = "unauthorized"
+message = "unauthorized"
+
+[[abi.errors]]
+status_code = 2201
+name = "invalid_args"
+message = "invalid args"
+
+[[abi.errors]]
+status_code = 2202
+name = "receiver_rejected"
+message = "receiver rejected"
+
+[build]
+stack_bytes = 32768
+arena_bytes = 262144
+max_memory_bytes = 524288
+
+[[abi.types]]
+id = 5
+kind="bytes"
+name="wallet_setup_args"
+
+[[abi.methods]]
+name="wallet.gateway.initialize"
+input_type_id=5
+
+[[abi.methods]]
+name="wallet.gateway.deploy_child"
+input_type_id=5
+
+[[abi.methods]]
+name="wallet.send"
+input_type_id=5
+
+[[abi.methods]]
+name="wallet.receive"
+
+[[abi.methods]]
+name="wallet.callback"
+
+[[abi.types]]
+id=6
+kind="bytes"
+name="wallet_returned_currencies"
+
+[[abi.types]]
+id=7
+kind="u64"
+name="wallet_execution_status"
+
+[[abi.events]]
+name="wallet.callback"
+
+[[abi.events.fields]]
+id=1
+type_id=6
+name="extra"
+
+[[abi.events.fields]]
+id=2
+type_id=7
+name="status_code"
+
+# SDK067_DYNAMIC_WALLETS_V2: 64 full wallet identities; header 6192 bytes.
+[[abi.methods]]
+name="wallet.gateway.register"
+input_type_id=5
+
+[[abi.errors]]
+status_code=6700
+name="invalid_wallet_route"
+message="invalid setup, identity delegation or wallet route"
