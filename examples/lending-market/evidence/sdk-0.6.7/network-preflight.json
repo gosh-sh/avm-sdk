@@ -1,0 +1,16 @@
+{
+  "checked_at": "2026-11-30T16:49:12.945826+00:00",
+  "command": [
+    "qualification-tools/bin/avm-local-stand",
+    "network-status",
+    "--endpoint",
+    "http://94.156.178.12:8602",
+    "--message-hash",
+    "0000000000000000000000000000000000000000000000000000000000000000"
+  ],
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "GET http://94.156.178.12:8602/v2/avm/messages/0000000000000000000000000000000000000000000000000000000000000000: Network is unreachable (os error 101)\nusage: avm-local-stand network-call|network-deploy|network-status --endpoint <http://host:port> [--token-file <path>] [options]\nnetwork-call --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <http://host:port>] --key <path> --address <dapp_id:account_id> --acab <path> --method <name> --args-json <json> --fuel-fee-shells <n> [--nonce <n>] [--created-at <s>] [--expire-at <s>]\nnetwork-deploy --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <http://host:port>] --key <path> --wasm <path> --acab <path> --descriptor <path> (--package-owner-key <path> | --committed) --salt-hex <hex> --init-json <json> [--owner-id <hex>] --fuel-fee-shells <n> [--created-at <s>] [--expire-at <s>] [--quote-address]\nnetwork-status --message-hash <hex>\n",
+  "read_only": true,
+  "transactions_sent": 0
+}
