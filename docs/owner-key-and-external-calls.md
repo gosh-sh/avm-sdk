@@ -94,7 +94,7 @@ destination thread and waiting for its outcome:
 avm-local-stand network-call --endpoint "$AVM_NODE" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$WALLET_ADDRESS" --acab target/avm/contract.acab \
-  --method wallet.send --args-json "$SEND_ARGS" --fuel-fee-shells 10000000000
+  --method wallet.send --args-json "$SEND_ARGS" --fuel-fee-shells 1000000000
 ```
 
 A call under another key ends with `status` `failed`, `error.code`

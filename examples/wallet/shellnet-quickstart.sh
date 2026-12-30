@@ -27,11 +27,11 @@ work="${AVM_SHELLNET_WORK:-$(mktemp -d)}"
 minter=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
 minter="${minter}:${minter}"
 # In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
-# the deploy, then 10 SHELL; 10 SHELL for the FUEL of an external message and
+# the deploy, then 10 SHELL; 1 SHELL for the FUEL of an external message and
 # 1 SHELL for the FUEL of the minter's message.
 mint_amount=100000000000000
 second_mint_amount=10000000000
-external_fuel=10000000000
+external_fuel=1000000000
 mint_fuel=1000000000
 artifacts="${example_dir}/target/avm"
 read_tool=(python3 -I "${example_dir}/shellnet_read.py")

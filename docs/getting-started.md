@@ -126,7 +126,7 @@ avm-local-stand deploy \
   --block-time 1800000000 \
   --created-at 1800000000 \
   --expire-at 1800003600 \
-  --fuel-fee-shells 10000000000 > funding-required.json
+  --fuel-fee-shells 1000000000 > funding-required.json
 deploy_status=$?
 set -e
 
@@ -152,7 +152,7 @@ avm-local-stand deploy \
   --block-time 1800000000 \
   --created-at 1800000000 \
   --expire-at 1800003600 \
-  --fuel-fee-shells 10000000000 > deploy.json
+  --fuel-fee-shells 1000000000 > deploy.json
 ```
 
 The deploy result contains the canonical receipt. Repeating the same derivation
@@ -172,7 +172,7 @@ avm-local-stand call \
   --block-time 1800000010 \
   --created-at 1800000009 \
   --expire-at 1800003609 \
-  --fuel-fee-shells 10000000000
+  --fuel-fee-shells 1000000000
 
 avm-local-stand inspect \
   --state "$AVM_STATE" \

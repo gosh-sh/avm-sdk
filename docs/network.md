@@ -35,11 +35,11 @@ network id.
 
 The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to use the AVM 1.2 fee scale. The amounts in
 the commands of these guides are in [base units](fuel-and-fees.md#fee-units)
-and are enough under AVM 1.1 and 1.2: 100,000 SHELL for the address of a deploy,
-10 SHELL for the FUEL reserve of an external message and 1 SHELL for that of an
-internal message. An external message spends its whole reserve, also the part
-that its FUEL did not need. Check the rules of your destination before you
-choose other amounts.
+and are enough under AVM 1.1 and 1.2: 100,000 SHELL for the address of a deploy
+and 1 SHELL for the FUEL reserve of a message. A call that reads about 64 KiB of
+state needs more, for example 10 SHELL. An external message spends its whole
+reserve, also the part that its FUEL did not need. Check the rules of your
+destination before you choose other amounts.
 
 These points differ on AVM 1.0.1:
 
@@ -70,7 +70,7 @@ avm-local-stand network-deploy --endpoint "$AVM_NODE" \
   --package-owner-key package-owner.key \
   --wasm target/avm/contract.wasm --acab target/avm/contract.acab \
   --descriptor target/avm/contract.descriptor \
-  --salt-hex 01 --init-json null --fuel-fee-shells 10000000000 --quote-address
+  --salt-hex 01 --init-json null --fuel-fee-shells 1000000000 --quote-address
 ```
 
 `--quote-address` sends nothing. It prints the `address`, `package_id`,
@@ -156,7 +156,7 @@ it is `active`; see [Read accounts and events](#read-accounts-and-events).
 avm-local-stand network-call --endpoint "$AVM_NODE" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$CONTRACT_ADDRESS" --acab target/avm/contract.acab \
-  --method causal.a.version --args-json null --fuel-fee-shells 10000000000 > call.json
+  --method causal.a.version --args-json null --fuel-fee-shells 1000000000 > call.json
 ```
 
 Only the contract's [owner key](owner-key-and-external-calls.md) can call it
@@ -252,7 +252,7 @@ with `--bm-endpoint`, for a node with an `http://` or an `https://` URL:
 avm-local-stand network-call --endpoint "$AVM_NODE" --bm-endpoint "$AVM_BM" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$CONTRACT_ADDRESS" --acab target/avm/contract.acab \
-  --method causal.a.version --args-json null --fuel-fee-shells 10000000000
+  --method causal.a.version --args-json null --fuel-fee-shells 1000000000
 ```
 
 On networks that require a ticket the command asks the BM for one and
@@ -319,7 +319,7 @@ avm-local-stand network-call --network shellnet \
   --acab examples/wallet/shellnet-shell-minter.acab --method shellnet.mint \
   --args-json '{"destination": "<dapp_id>:<account_id>", "amount": 100000000000000,
                 "fuel_fee_shells": 1000000000, "method_id": 6078889363790058313}' \
-  --fuel-fee-shells 10000000000 > mint.json
+  --fuel-fee-shells 1000000000 > mint.json
 ```
 
 - `amount` is the SHELL the destination receives, in base units, here
