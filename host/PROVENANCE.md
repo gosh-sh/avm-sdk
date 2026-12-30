@@ -5,7 +5,7 @@ The files below are copied from <https://github.com/gosh-sh/acki-nacki> at commi
 paths, except for `node/libs/avm-config/src/lib.rs`, which follows the runtime
 at `e0782a3518563b3c6e91cc7a3d4301542f6e6db2`, and
 `node/libs/avm-message-codec/src/lib.rs`, which follows the runtime at
-`0065648d622b17502bf8ec2aff7ecf1dd04ff05d`:
+`40a32a70863613c0a8c382e93f1f39dfa53d3a89`:
 
 - the manifests and the non-test sources of `avm-block`, `avm-event-capnp-codec`, `avm-event-binary-codec`,
   `avm-message-codec`, `avm-config`, `avm-canonical`, `avm-types`, `avm-account-codec` and `proof-data`, and
@@ -85,7 +85,7 @@ Changes from upstream:
 | `452513b76f1a35a2845559562a1cb7a16d660f1424cd05b90aa90446b86f320c` | 8591 | `node/libs/avm-code-registry/src/recovery.rs` |
 | `1629a18d0a278d3bd9867024a5ec7dfbf3716ebe816e3cef79433f7d8134a5af` | 36245 | `node/libs/avm-code-registry/src/state.rs` |
 | `e0567d855ecbf5f1d4db7425008e7f4b1848f365ca48f922312bddc233e6fec5` | 329 | `node/libs/avm-config/Cargo.toml` |
-| `7695bccee0c75b2860c5d2101698e4e4315eb0cf295fa185b954d7117e040735` | 45940 | `node/libs/avm-config/src/lib.rs` |
+| `b5f22981c8e37b9dc43faa9594c53f34800b429d646d68fada6bb4c07503fca2` | 45884 | `node/libs/avm-config/src/lib.rs` |
 | `81e18ca6456c93e4e975a7a8ed9494d8b0107282ebea99745b5de1671223ee62` | 293 | `node/libs/avm-event-binary-codec/Cargo.toml` |
 | `6908585138c1718662d0982b5a96a9730ea6307119fdb3f6488723ef6325b0bb` | 29382 | `node/libs/avm-event-binary-codec/src/lib.rs` |
 | `693c62e75fc9057703a72f151c194432d0f23fbecebd7853541d9705477081be` | 430 | `node/libs/avm-event-capnp-codec/Cargo.toml` |
@@ -98,7 +98,7 @@ Changes from upstream:
 | `fb1e1f65e05f44c578572a28255a6cf98d4d6a76a6a14be2ef87b0e04d47a4f8` | 2943 | `node/libs/avm-external-ingress/src/epoch.rs` |
 | `11db0e14b26cda45c577add0d1c46de660d80499ce65f4fde178069ed11e9369` | 36708 | `node/libs/avm-external-ingress/src/lib.rs` |
 | `81c3d07e3df3f5c71784b0e55996486eb98c01366e18e397829e839da06a3e16` | 305 | `node/libs/avm-message-codec/Cargo.toml` |
-| `a761c4328ee3291d3d068e0a13eebae2cf1e9c86b2f8c2abdce4461ae7c4ceba` | 65835 | `node/libs/avm-message-codec/src/lib.rs` |
+| `b7a2266379d868211a7421f42b786544e43a1eac0d1a5d34d0ea971123f2b8f2` | 65780 | `node/libs/avm-message-codec/src/lib.rs` |
 | `1e397f19085efa71a4d61c4502494a59135583bde7f26f81ecd9dac19ad7620b` | 406 | `node/libs/avm-state-index/Cargo.toml` |
 | `cde2c28dc4e942ca76090b8a9f967b7fb4a159a67779f2e26f7392864893f175` | 212627 | `node/libs/avm-state-index/src/lib.rs` |
 | `be93ee906538ae66afd85451fa25311f118699bf6aff17cba9795cfbd433f290` | 62991 | `node/libs/avm-state-index/src/records.rs` |
