@@ -409,6 +409,9 @@ def main():
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / name)]
             run(name + "-application-checks", command, bounty_sdk, environment=guest)
+            run("relocated-contract-build", [sys.executable, "-B", str(sdk / "scripts/tests/relocated_contract_build.py"),
+                "--sdk", str(consumer_sdk), "--builder", str(builder),
+                "--out", str(application_evidence / "relocated-contract-build")], sdk, environment=guest)
 
         def revenue_hub():
             run = application_runner("applications-revenue-hub", cargo_target / "revenue-hub")

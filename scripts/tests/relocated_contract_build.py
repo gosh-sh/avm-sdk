@@ -88,8 +88,8 @@ def add_path_dependency(root, case):
         'pub fn matches(value: u128) -> bool { value == EXPECTED }\n')
     manifest = root / "examples/contract-b/Cargo.toml"
     relative = os.path.relpath(dependency, manifest.parent)
-    with manifest.open("a") as stream:
-        stream.write(f'relocation-input = {{ path = "{relative}" }}\n')
+    manifest.write_text(manifest.read_text().replace(
+        "[dependencies]\n", f'[dependencies]\nrelocation-input = {{ path = "{relative}" }}\n', 1))
     guest = root / "examples/contract-b/src/lib.rs"
     text = guest.read_text()
     assert "ecc0.amount != VALUE_ECC0" in text
