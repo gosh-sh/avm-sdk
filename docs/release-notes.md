@@ -1,4 +1,21 @@
-# AVM SDK 0.8.0 (prerelease 0.8.0-pre.1)
+# AVM SDK 0.8.0 (prerelease 0.8.0-pre.2)
+
+## Changes since 0.8.0-pre.1
+
+- **Block readers:** if the network names an owner multisig, set
+  `config.system.owner_multisig` to `Some((dapp_id, account_id))` before
+  creating the configuration snapshot. The address contributes to the
+  configuration hash. Omitting it makes every block on that network fail
+  header validation. Leave the field at `None` on networks without one.
+- **Local stand:** pass `--avm-system-minters` with the same JSON list on
+  each command starting with `init`. Each entry specifies `address`
+  (`dapp_id:account_id`), `selected_code_id` and a numeric `currency_id`.
+  The stand credits the designated account when its code mints that currency.
+  A mismatched designation fails with status 59.
+- **Examples and guides:** the examples now use reserves that cover both
+  AVM 1.1 and 1.2. The [fee table](fuel-and-fees.md#fee-units) gives the
+  base units for each version. The [network guide](network.md) explains
+  how to fund a deployment and choose a reserve for a call.
 
 ## This is a prerelease
 
