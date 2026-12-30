@@ -46,7 +46,8 @@ value are rejected for free, a send with its callback, a failed delivery that
 returns `0:100` with status `1704`, a send of a 65,442-byte body (one byte
 more is rejected at ingress), malformed arguments (`1702`), a send from
 an internal caller (`1701`), a key rotation, a keyless wallet and the replay.
-`AVM_WALLET_WORK` optionally retains the journey.
+`AVM_WALLET_WORK` optionally retains the journey. `AVM_VERSION=1.2` runs it
+under the AVM 1.2 fees; the default is 1.1.
 
 To run the wallet on shellnet, run `bash examples/wallet/shellnet-quickstart.sh`
 with the same tools: it gets test SHELL from the shellnet SHELL minter,

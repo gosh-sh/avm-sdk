@@ -30,6 +30,7 @@ value, and finally verifies events and journal replay. `AVM_CONTRACT_BUILD`,
 `AVM_LOCAL_STAND` and `AVM_WASMTIME_PROFILE` select an explicit matching tool
 set. Set `TMPDIR`, `TMP` and `TEMP` to an external scratch directory;
 `AVM_TOKEN_WORK` optionally retains the journey there for inspection.
+`AVM_VERSION=1.2` runs it under the AVM 1.2 fees; the default is 1.1.
 
 Adapted from Alan's [SDK example contribution](https://github.com/gosh-sh/avm-sdk/pull/12),
 commit `ffeb7c037d742cc8bc7b4232645c9cd4d322ac1a`. Its financial contract

@@ -113,4 +113,6 @@ python3 examples/ecc-burner/scripts/check.py --builder "$(command -v avm-contrac
   --out /path/to/new-check-directory
 ```
 
+`--avm-version 1.2` runs the check under the AVM 1.2 fees; the default is 1.1.
+
 The manifest supplies explicit resources for the bounded example corpus.

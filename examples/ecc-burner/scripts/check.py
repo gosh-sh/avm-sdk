@@ -14,12 +14,13 @@ import subprocess
 parser = argparse.ArgumentParser()
 for name in ("builder", "stand", "profile", "out"):
     parser.add_argument("--" + name, required=True, type=Path)
+parser.add_argument("--avm-version", choices=("1.1", "1.2"), default="1.1")
 args = parser.parse_args()
 project = Path(__file__).resolve().parents[1]
 root = args.out.resolve()
 root.mkdir(parents=True, exist_ok=False)
 tool = str(args.stand.resolve())
-common = ["--state", str(root / "developer.state"), "--wasmtime-profile", str(args.profile.resolve())]
+common = ["--avm-version", args.avm_version, "--state", str(root / "developer.state"), "--wasmtime-profile", str(args.profile.resolve())]
 
 environment = os.environ.copy()
 environment["RUSTUP_TOOLCHAIN"] = "1.99.1"
@@ -44,6 +45,10 @@ def run(command, *options, exit_code=0):
 
 
 SHELL, NACKL, ECC = 2, 1, 7
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# the account and 10 SHELL for the FUEL of an external message.
+ACCOUNT_FUNDING = 100_000_000_000_000
+EXTERNAL_FUEL = 10_000_000_000
 FUNDED = {NACKL: 5000, ECC: 900}
 init = run("init", "--dapp-id", "19" * 32)
 owner = init["identities"]["user"]
@@ -52,9 +57,9 @@ time = 1800000000
 deploy = ["--wasm", artifacts / "contract.wasm", "--acab", artifacts / "contract.acab",
           "--descriptor", artifacts / "contract.descriptor", "--salt-hex", "6275726e",
           "--init-json", "null", "--owner-id", owner, "--block-time", time, "--created-at", time,
-          "--expire-at", time + 3600, "--fuel-fee-shells", 10000]
+          "--expire-at", time + 3600, "--fuel-fee-shells", EXTERNAL_FUEL]
 address = run("deploy", *deploy, "--quote-address")["address"]
-run("fund-user", "--address", address, "--shells", 10000000,
+run("fund-user", "--address", address, "--shells", ACCOUNT_FUNDING,
     "--extra-currencies", ",".join(f"{currency}:{amount}" for currency, amount in sorted(FUNDED.items())))
 run("deploy", *deploy)
 assert run("inspect", "--account", address)["raw_state"] == owner
@@ -80,7 +85,7 @@ def burn(entries, exit_code=0):
     return run("call", "--address", address, "--method", "burner.burn",
                "--args-json", json.dumps("0x" + amounts_hex(entries)), "--identity", "user",
                "--extra-currencies", "", "--block-time", time, "--created-at", time,
-               "--expire-at", time + 3600, "--fuel-fee-shells", 100000, exit_code=exit_code)
+               "--expire-at", time + 3600, "--fuel-fee-shells", EXTERNAL_FUEL, exit_code=exit_code)
 
 
 def state():

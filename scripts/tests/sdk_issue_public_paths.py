@@ -18,7 +18,9 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("sdk", "builder", "stand", "profile", "out"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--avm-version", choices=("1.1", "1.2"), default="1.1")
     args = parser.parse_args()
+    fee_unit = 1 if args.avm_version == "1.1" else 1_000_000_000
     args.out.mkdir(parents=True, exist_ok=True)
     evidence = []
 
@@ -47,10 +49,10 @@ def main():
     now = 1_800_000_000
 
     def stand(command, *rest, expected=0):
-        return json.loads(run([args.stand, command, "--state", state, "--wasmtime-profile", args.profile, *rest], expected))
+        return json.loads(run([args.stand, command, "--avm-version", args.avm_version, "--state", state, "--wasmtime-profile", args.profile, *rest], expected))
 
     def timing():
-        return ["--block-time", now, "--created-at", now, "--expire-at", now + 3600, "--fuel-fee-shells", 10000]
+        return ["--block-time", now, "--created-at", now, "--expire-at", now + 3600, "--fuel-fee-shells", 10000 * fee_unit]
 
     # The deploy's owner_id defaults to the user identity, so the user's key is
     # the owner key the constructor writes at owner_key_offset 0.
@@ -66,7 +68,7 @@ def main():
     assert missing["error"] == "funding_required" and missing["address"] == quote["address"]
     assert state.read_bytes() == before
     address = quote["address"]
-    stand("fund-user", "--address", address, "--shells", 10_000_000)
+    stand("fund-user", "--address", address, "--shells", 10_000_000 * fee_unit)
     stand("fund-user", "--address", address, "--shells", 17)
     # A funded undeployed address is an ordinary Uninit account without code; its
     # image equals that of the same address funded once with the same total.
@@ -75,10 +77,10 @@ def main():
     uninit = next(account for account in funded["accounts"] if account["address"] == address)
     assert stand("inspect", "--account", address)["selected_code_id"] == "0" * 64
     reference = args.out / "uninit-reference.state"
-    run([args.stand, "init", "--state", reference, "--wasmtime-profile", args.profile, "--dapp-id", "75" * 32])
-    run([args.stand, "fund-user", "--state", reference, "--wasmtime-profile", args.profile,
-         "--address", address, "--shells", 10_000_017])
-    expected = json.loads(run([args.stand, "inspect", "--state", reference, "--wasmtime-profile", args.profile]))
+    run([args.stand, "init", "--avm-version", args.avm_version, "--state", reference, "--wasmtime-profile", args.profile, "--dapp-id", "75" * 32])
+    run([args.stand, "fund-user", "--avm-version", args.avm_version, "--state", reference, "--wasmtime-profile", args.profile,
+         "--address", address, "--shells", 10_000_000 * fee_unit + 17])
+    expected = json.loads(run([args.stand, "inspect", "--avm-version", args.avm_version, "--state", reference, "--wasmtime-profile", args.profile]))
     assert [account for account in expected["accounts"] if account["address"] == address] == [uninit]
     assert stand("deploy", *deploy)["status"] == "ok"
 
@@ -141,7 +143,7 @@ def main():
     second_quote = stand("deploy", *second_deploy, "--quote-address")
     assert second_quote["package_id"] != quote["package_id"]
     second_address = second_quote["address"]
-    stand("fund-user", "--address", second_address, "--shells", 10_000_000)
+    stand("fund-user", "--address", second_address, "--shells", 10_000_000 * fee_unit)
     before_second = stand("inspect")
     assert stand("deploy", *second_deploy)["status"] == "ok"
     after_second = stand("inspect")
@@ -154,11 +156,11 @@ def main():
     assert len(after_second["code_blobs"]) == len(before_second["code_blobs"]) + 1
     assert stand("inspect", "--account", address) == after_account
     assert bytes.fromhex(stand("inspect", "--account", second_address)["raw_state"]) == bytes(128)
-    # The other charges of the second deploy stay 10,011 SHELL; its Code Library publication
+    # The other charges of the second deploy stay 10,011 fee units; its Code Library publication
     # fee follows the size and function count of the published module.
     second_wasm = (second_artifact / "contract.wasm").read_bytes()
     assert int(after_second["cumulative_fee_shells"]) - int(before_second["cumulative_fee_shells"]) == (
-        10011 + publication_fee(len(second_wasm), function_count(second_wasm)))
+        (10011 + publication_fee(len(second_wasm), function_count(second_wasm))) * fee_unit)
     assert after_second["counters"]["init_executor_calls"] == before_second["counters"]["init_executor_calls"] + 1
     call("tools.add", {"a": 8, "b": 9})
     assert inspect() == struct.pack("<Q", 17), "first package must remain executable"
@@ -175,7 +177,7 @@ def main():
                     "--descriptor", batch_artifact / "contract.descriptor", "--salt-hex", "1752",
                     "--init-json", "null", *timing()]
     batch_address = stand("deploy", *batch_deploy, "--quote-address")["address"]
-    stand("fund-user", "--address", batch_address, "--shells", 10_000_000)
+    stand("fund-user", "--address", batch_address, "--shells", 10_000_000 * fee_unit)
     assert stand("deploy", *batch_deploy)["status"] == "ok"
     published = stand("inspect", "--account", batch_address)
     now += 10
@@ -183,7 +185,7 @@ def main():
                         "--init-json", "null", *timing()]
     committed_address = stand("deploy", *committed_deploy, "--quote-address")["address"]
     assert committed_address != batch_address
-    stand("fund-user", "--address", committed_address, "--shells", 10_000_000)
+    stand("fund-user", "--address", committed_address, "--shells", 10_000_000 * fee_unit)
     before_committed = stand("inspect")
     assert stand("deploy", *committed_deploy)["status"] == "ok"
     after_committed = stand("inspect")

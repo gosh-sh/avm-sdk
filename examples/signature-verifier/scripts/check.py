@@ -3,6 +3,7 @@ import argparse,json,os,subprocess
 parser=argparse.ArgumentParser()
 for name in ('builder','stand','profile','out'):
     parser.add_argument('--'+name,required=True,type=Path)
+parser.add_argument('--avm-version',choices=('1.1','1.2'),default='1.1')
 args=parser.parse_args()
 project=Path(__file__).resolve().parents[1]
 root=args.out.resolve();root.mkdir(parents=True,exist_ok=False)
@@ -15,8 +16,11 @@ for name,program in [('CARGO','cargo'),('RUSTC','rustc')]:
     environment[name]=subprocess.check_output(['rustup','which','--toolchain','1.99.1',program],text=True).strip()
 with (root/'build.log').open('w') as log:
     subprocess.run([str(args.builder.resolve()),'build','--manifest-path',str(project/'Cargo.toml')],env=environment,stdout=log,stderr=subprocess.STDOUT,check=True)
-common=['--state',str(state),'--wasmtime-profile',str(profile)]
+common=['--avm-version',args.avm_version,'--state',str(state),'--wasmtime-profile',str(profile)]
 counter=0
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# the account and 10 SHELL for the FUEL of an external message.
+ACCOUNT_FUNDING,EXTERNAL_FUEL=100_000_000_000_000,10_000_000_000
 def run(command,*args,exit_code=0):
     global counter
     cmd=[tool,command,*common,*map(str,args)]
@@ -33,9 +37,9 @@ owner=init['identities']['package_owner']
 artifacts=project/'target/avm'
 deploy=['--wasm',artifacts/'contract.wasm','--acab',artifacts/'contract.acab','--descriptor',artifacts/'contract.descriptor',
     '--salt-hex','63727970746f','--init-json',json.dumps('0x'+vectors['pubkey']),'--owner-id',owner,
-    '--block-time',1800000000,'--created-at',1800000000,'--expire-at',1800003600,'--fuel-fee-shells',1000]
+    '--block-time',1800000000,'--created-at',1800000000,'--expire-at',1800003600,'--fuel-fee-shells',EXTERNAL_FUEL]
 quote=run('deploy',*deploy,'--quote-address');address=quote['address']
-run('fund-user','--address',address,'--shells',1000000)
+run('fund-user','--address',address,'--shells',ACCOUNT_FUNDING)
 run('deploy',*deploy)
 outcomes=[]
 for i,case in enumerate(vectors['cases']):
@@ -43,7 +47,7 @@ for i,case in enumerate(vectors['cases']):
     args=['--address',address,'--method','crypto.verify','--args-json',json.dumps('0x'+payload),
         '--identity','package-owner','--extra-currencies','',
         '--block-time',1800000010+i*2,'--created-at',1800000009+i*2,
-        '--expire-at',1800003609+i*2,'--fuel-fee-shells',1000]
+        '--expire-at',1800003609+i*2,'--fuel-fee-shells',EXTERNAL_FUEL]
     value=run('call',*args)
     assert value['raw_state']==owner+vectors['pubkey']+case['blake3'],value.keys()
     outcomes.append({'payload_bytes':len(case['payload'])//2,'raw_output':value['raw_executor_output'],'receipt':value['receipt']})

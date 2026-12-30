@@ -25,6 +25,11 @@ prefixed with `0x`. Calls use the package-owner identity when that identity was
 the deployment owner. Inspect the canonical contract output status as well as
 the CLI result: a completed call can contain an application-level failure.
 
+`scripts/check.py` builds the contract, deploys it on a fresh local stand and
+checks valid and invalid signatures. It takes `--builder`, `--stand`,
+`--profile` and `--out`. `--avm-version 1.2` runs it under the AVM 1.2 fees; the
+default is 1.1.
+
 The manifest supplies explicit resources for the bounded example test corpus.
 They are not defaults for arbitrary bridge workloads. Measure the actual
 production states, input sizes and signature-validation paths before choosing

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the fungible-token and wallet examples, deploys them on a fresh local
 # stand, and checks the mint, transfers through holder wallets, rejected
-# overdraft and capacity, the external-call rules, and the replay.
+# overdraft and capacity, the external-call rules, and the replay. AVM_VERSION
+# selects the rules: 1.1 (default) or 1.2.
 set -euo pipefail
 
 example_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,6 +23,12 @@ dapp_id="1111111111111111111111111111111111111111111111111111111111111111"
 transferred_name_hex="746f6b656e2e7472616e7366657272656400" # "token.transferred\0"
 status_field_hex="7374617475735f636f6465" # "status_code", a field of wallet.callback only
 transfer_method_id=0x2f7d5d4339128148 # token.transfer
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# an account, 10 SHELL for the FUEL of an external message, 1 SHELL for the FUEL
+# of an internal one.
+funding=100000000000000
+external_fuel=10000000000
+internal_fuel=1000000000
 
 fail() {
   echo "fungible-token stand e2e failed: $*" >&2
@@ -29,7 +36,7 @@ fail() {
 }
 
 run() {
-  "$stand" "$1" --state "$state" --wasmtime-profile "$profile" "${@:2}"
+  "$stand" "$1" --avm-version "${AVM_VERSION:-1.1}" --state "$state" --wasmtime-profile "$profile" "${@:2}"
 }
 
 # Little-endian hex of an unsigned integer with the given byte width.
@@ -74,11 +81,11 @@ transfer() {
   local name="$1" identity="$2" recipient="$3" amount="$4" time="$5"
   local wallet="${wallets[$identity]}"
   local body="${recipient}$(le_hex "$amount" 8)"
-  local send="$(address_hex "$address")$(le_hex "$transfer_method_id" 8)$(le_hex 10000 16)0100${body}"
+  local send="$(address_hex "$address")$(le_hex "$transfer_method_id" 8)$(le_hex "$internal_fuel" 16)0100${body}"
   run call --address "$wallet" --method wallet.send --args-json "\"0x${send}\"" \
     --identity "$identity" --extra-currencies '' \
     --block-time "$time" --created-at "$time" --expire-at "$((time + 3600))" \
-    --fuel-fee-shells 10000 >"${work}/${name}.json"
+    --fuel-fee-shells "$external_fuel" >"${work}/${name}.json"
   [[ "$(jq -r .status "${work}/${name}.json")" == ok ]] || fail "wallet send ${name}"
 }
 
@@ -113,12 +120,12 @@ deploy() {
     --salt-hex "$salt" --owner-id "$owner"
     --init-json "$init"
     --block-time 1800000000 --created-at 1800000000 --expire-at 1800003600
-    --fuel-fee-shells 10000
+    --fuel-fee-shells "$external_fuel"
   )
   run "${options[@]}" --quote-address >"${work}/quote-${salt}.json"
   [[ "$(jq -r .quoted "${work}/quote-${salt}.json")" == true ]] || fail "deploy quote ${salt}"
   deployed="$(jq -r .address "${work}/quote-${salt}.json")"
-  run fund-user --address "$deployed" --shells 10000000 >/dev/null
+  run fund-user --address "$deployed" --shells "$funding" >/dev/null
   run "${options[@]}" >"${work}/deploy-${salt}.json"
   [[ "$(jq -r .status "${work}/deploy-${salt}.json")" == ok ]] || fail "deploy ${salt}"
 }
@@ -196,7 +203,7 @@ expect_state capacity 8 "$(holder "$developer" 799979)$(holder "$user" 200000)$a
 # without value: another identity's wallet, the keyless token and an external
 # carrying value are all rejected before execution.
 run inspect >"${work}/before-rejections.json"
-call_options=(--block-time 1800000130 --created-at 1800000130 --expire-at 1800003730 --fuel-fee-shells 10000)
+call_options=(--block-time 1800000130 --created-at 1800000130 --expire-at 1800003730 --fuel-fee-shells "$external_fuel")
 expect_rejected foreign-key AccountKeyNotAllowed --address "${wallets[developer]}" \
   --method wallet.receive --args-json null --identity user --extra-currencies '' "${call_options[@]}"
 expect_rejected direct-token AccountKeyNotAllowed --address "$address" --method token.transfer \

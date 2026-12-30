@@ -2,7 +2,8 @@
 # Builds the wallet example, deploys two wallets on a fresh local stand and
 # checks the owner key rule, the no-value rule for externals, value sends with
 # their callback event, a send of the largest body the network allows, the
-# internal-caller rejection, key rotation and replay.
+# internal-caller rejection, key rotation and replay. AVM_VERSION selects the
+# rules: 1.1 (default) or 1.2.
 set -euo pipefail
 
 example_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,6 +20,12 @@ state="${work}/wallet.state"
 artifacts="${example_dir}/target/avm"
 dapp_id="2222222222222222222222222222222222222222222222222222222222222222"
 time=1800000000
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# an account, 10 SHELL for the FUEL of an external message, 1 SHELL for the FUEL
+# of an internal one.
+funding=100000000000000
+external_fuel=10000000000
+internal_fuel=1000000000
 
 fail() {
   echo "wallet stand e2e failed: $*" >&2
@@ -26,7 +33,7 @@ fail() {
 }
 
 run() {
-  "$stand" "$1" --state "$state" --wasmtime-profile "$profile" "${@:2}"
+  "$stand" "$1" --avm-version "${AVM_VERSION:-1.1}" --state "$state" --wasmtime-profile "$profile" "${@:2}"
 }
 
 # Little-endian hex of an unsigned integer with the given byte width.
@@ -57,7 +64,7 @@ call() {
   time=$((time + 10))
   run call --address "$address" --method "$method" --args-json "$args" --identity "$identity" \
     --extra-currencies "$value" --block-time "$time" --created-at "$time" \
-    --expire-at "$((time + 3600))" --fuel-fee-shells 100000
+    --expire-at "$((time + 3600))" --fuel-fee-shells "$external_fuel"
 }
 
 expect_status() {
@@ -69,6 +76,11 @@ expect_rejected() {
   local receipt="$1" reason="$2"
   [[ "$(jq -r .status "$receipt")" == error ]] || fail "${receipt##*/} was not rejected"
   jq -r .error "$receipt" | grep -q "$reason" || fail "expected $reason in ${receipt##*/}"
+}
+
+# The units of ECC 0 that the account holds.
+expect_ecc() {
+  [[ "$(run inspect --account "$1" | jq -r '.balances["0"]')" == "$2" ]] || fail "expected $2 units of ECC 0 at $1"
 }
 
 expect_raw_state() {
@@ -103,14 +115,14 @@ account_root() {
 run init --dapp-id "$dapp_id" >"${work}/init.json"
 developer="$(jq -r .identities.developer "${work}/init.json")"
 user="$(jq -r .identities.user "${work}/init.json")"
-timestamps=(--block-time "$time" --created-at "$time" --expire-at "$((time + 3600))" --fuel-fee-shells 10000)
+timestamps=(--block-time "$time" --created-at "$time" --expire-at "$((time + 3600))" --fuel-fee-shells "$external_fuel")
 
 # The user's wallet: a new package, funded with SHELL and 500 units of ECC 0.
 deploy_a=(deploy --wasm "${artifacts}/contract.wasm" --acab "${artifacts}/contract.acab"
   --descriptor "${artifacts}/contract.descriptor" --salt-hex 01 --init-json null
   --owner-id "$user" "${timestamps[@]}")
 wallet_a="$(run "${deploy_a[@]}" --quote-address | jq -r .address)"
-run fund-user --address "$wallet_a" --shells 10000000 --extra-currencies 0:500 >/dev/null
+run fund-user --address "$wallet_a" --shells "$funding" --extra-currencies 0:500 >/dev/null
 [[ "$(run "${deploy_a[@]}" | jq -r .status)" == ok ]] || fail "deploy of the user wallet"
 expect_raw_state "$wallet_a" "$user"
 
@@ -121,7 +133,7 @@ package_id="$(jq -r '.registry_entries[] | select(.key | startswith("01")) | .ke
 deploy_b=(deploy --package-id "$package_id" --selected-code-id "$selected_code_id" --salt-hex 02
   --init-json null --owner-id "$developer" "${timestamps[@]}")
 wallet_b="$(run "${deploy_b[@]}" --quote-address | jq -r .address)"
-run fund-user --address "$wallet_b" --shells 10000000 >/dev/null
+run fund-user --address "$wallet_b" --shells "$funding" >/dev/null
 [[ "$(run "${deploy_b[@]}" | jq -r .status)" == ok ]] || fail "deploy of the developer wallet"
 expect_raw_state "$wallet_b" "$developer"
 
@@ -138,20 +150,24 @@ expect_rejected "${work}/external-value.json" ExternalValueNotAllowed
 [[ "$(account_root)" == "$root" ]] || fail "a rejected external changed the state"
 
 # A send moves value by an internal message; the callback reports the status.
-call "$wallet_a" wallet.send "$(send_args "$wallet_b" "$receive" 1000 01 0:100)" user >"${work}/send.json"
+call "$wallet_a" wallet.send "$(send_args "$wallet_b" "$receive" "$internal_fuel" 01 0:100)" user >"${work}/send.json"
 expect_status "${work}/send.json" 0
 expect_callback "${work}/send.json" 0
+expect_ecc "$wallet_a" 400
+expect_ecc "$wallet_b" 100
 expect_raw_state "$wallet_a" "$user"
 
 # A failed delivery returns the value through the callback with the exact code.
-call "$wallet_a" wallet.send "$(send_args "$wallet_b" "$unknown" 1000 01 0:100)" user >"${work}/send-failed.json"
+call "$wallet_a" wallet.send "$(send_args "$wallet_b" "$unknown" "$internal_fuel" 01 0:100)" user >"${work}/send-failed.json"
 expect_status "${work}/send-failed.json" 0
 expect_callback "${work}/send-failed.json" 1704 0:100
+expect_ecc "$wallet_a" 400
+expect_ecc "$wallet_b" 100
 
 # A send forwards the largest body the network allows: the external body is
 # max_body_size (65,536 bytes), 94 of them the length prefix and the send
 # header. One byte more is rejected at ingress.
-large="$(send_args "$wallet_b" "$receive" 1000 01)"
+large="$(send_args "$wallet_b" "$receive" "$internal_fuel" 01)"
 call "$wallet_a" wallet.send "${large%\"}$(printf "%0$((2 * 65442))d" 0)\"" user >"${work}/send-max-body.json"
 expect_status "${work}/send-max-body.json" 0
 expect_callback "${work}/send-max-body.json" 0
@@ -165,7 +181,7 @@ call "$wallet_a" wallet.send "\"0x$(printf '%0176d' 0)0200\"" user >"${work}/sen
 [[ $rc == 2 && "$(jq -r .status_code "${work}/send-invalid.json")" == 1702 ]] ||
   fail "expected status 1702 in send-invalid.json"
 call "$wallet_b" wallet.send \
-  "$(send_args "$wallet_a" "$send" 1000 01)" developer >"${work}/internal-send.json"
+  "$(send_args "$wallet_a" "$send" "$internal_fuel" 01)" developer >"${work}/internal-send.json"
 expect_status "${work}/internal-send.json" 0
 expect_callback "${work}/internal-send.json" 1701
 

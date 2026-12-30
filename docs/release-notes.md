@@ -100,9 +100,10 @@
   `contract-a-v1` and `contract-a-v2` to each message to another DApp; without a
   callback `contract-a-v1` attaches 2 SHELL. The same contract works under
   AVM 1.1 and 1.2. Fund their accounts with more than that for each message.
-- The checks of `bounty-escrow`, `revenue-hub` and `vesting-streams` and the
-  wallet's `shellnet-quickstart.sh` use amounts that are enough under AVM 1.1
-  and 1.2. `AVM_VERSION=1.2` runs the three checks under AVM 1.2.
+- The commands in the guides, the checks of the examples and the wallet's
+  `shellnet-quickstart.sh` use amounts that are enough under AVM 1.1 and 1.2.
+  Each check except that of `contract-close`, which needs 1.2, runs under both;
+  the example's README names the option.
 - For a new name package such as the DNS package, use `network-deploy`
   with `--no-package-owner` if it has no package owner. The DNS root
   creates the name accounts. See [deploy options](cli-reference.md#network-client).

@@ -17,6 +17,40 @@ import tomllib
 
 from release import file_digest, parse_profile, require
 
+# The gates that run each bundled example under the AVM 1.1 and the AVM 1.2 rules.
+EXAMPLE_GATES = {
+    "bounty-escrow": ("bounty-escrow-application-checks", "bounty-escrow-application-checks-1.2"),
+    "contract-a-v1": ("external-example-peers", "external-example-peers"),
+    "contract-a-v2": ("external-example-peers", "external-example-peers"),
+    "contract-b": ("external-example-peers", "external-example-peers"),
+    "contract-batch-patch": ("external-example-peers", "external-example-peers"),
+    # No gate under AVM 1.1: a contract can close itself only from AVM 1.2.
+    "contract-close": (None, "sdk-close"),
+    "contract-deferred-slices": ("sdk-deferred-slices", "sdk-deferred-slices-1.2"),
+    "contract-tools": ("sdk-public-issue-paths", "sdk-public-issue-paths-1.2"),
+    "deploy-callback-repro": ("sdk-deploy-callback-delivery", "sdk-deploy-callback-delivery-1.2"),
+    "ecc-burner": ("ecc-burner-application-checks", "ecc-burner-application-checks-1.2"),
+    "factory-child-provenance": ("factory-child-provenance-application-checks",
+                                 "factory-child-provenance-application-checks-1.2"),
+    "fungible-token": ("fungible-token-application-checks", "fungible-token-application-checks-1.2"),
+    "internal-event-reads": ("sdk-internal-event-reads", "sdk-internal-event-reads-1.2"),
+    "revenue-hub": ("revenue-hub-application-checks", "revenue-hub-journey-1.2"),
+    "signature-verifier": ("signature-verifier-application-checks", "signature-verifier-application-checks-1.2"),
+    "vesting-streams": ("vesting-streams-application-checks", "vesting-streams-application-checks-1.2"),
+    "wallet": ("wallet-application-checks", "wallet-application-checks-1.2"),
+}
+
+
+def require_example_gates(sdk, passed=None):
+    """Every bundled example has its gates; with `passed`, each of them passed with both tool builds."""
+    examples = {path.name for path in (sdk / "examples").iterdir() if path.is_dir()}
+    require(examples == set(EXAMPLE_GATES),
+            f"examples without gates or gates without example: {sorted(examples ^ set(EXAMPLE_GATES))}")
+    if passed is not None:
+        named = {prefix + gate for gates in EXAMPLE_GATES.values() for gate in gates if gate
+                 for prefix in ("", "node-")}
+        require(named <= passed, f"example gates did not pass: {sorted(named - passed)}")
+
 
 def tree_engine_features(text):
     entries = [line.split("|", 1)[1].removesuffix(" (*)").split(",")
@@ -314,6 +348,7 @@ def main():
         test("avm-test-harness", ["--lib"], ["local_stand::tests::" + case for case in "owner_event_reads_use_block_start_and_advance_only_in_the_next_block owner_block_records_failed_batch_and_rejected_input_fuel_burns_once account_batch_out_of_fuel_attempt_is_paid_by_its_account_and_its_one_runs".split()])
 
     def applications(node_graph=False):
+        require_example_gates(sdk)
         application_evidence = evidence / ("node-examples" if node_graph else "stand-examples")
         application_evidence.mkdir()
         cargo_target = target_for("engine" if node_graph else "applications")
@@ -377,6 +412,10 @@ def main():
             run("sdk-public-issue-paths", [sys.executable, "-B", str(sdk / "scripts/tests/sdk_issue_public_paths.py"),
                 "--sdk", str(consumer_sdk), "--builder", str(builder), "--stand", str(stand),
                 "--profile", str(profile), "--out", str(application_evidence / "public-issue-paths")], environment=guest)
+            run("sdk-public-issue-paths-1.2", [sys.executable, "-B", str(sdk / "scripts/tests/sdk_issue_public_paths.py"),
+                "--sdk", str(consumer_sdk), "--builder", str(builder), "--stand", str(stand),
+                "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "public-issue-paths-1.2")], environment=guest)
             run("sdk-deploy-callback-delivery", ["bash", str(sdk / "examples/deploy-callback-repro/repro.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "deploy-callback-repro")], sdk, environment=guest)
@@ -392,6 +431,9 @@ def main():
             run("sdk-deferred-slices", ["bash", str(sdk / "examples/contract-deferred-slices/slices.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "deferred-slices")], sdk, environment=guest)
+            run("sdk-deferred-slices-1.2", ["bash", str(sdk / "examples/contract-deferred-slices/slices.sh"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "deferred-slices-1.2")], sdk, environment=guest)
             run("sdk-close", ["bash", str(consumer_sdk / "examples/contract-close/close.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "close")], consumer_sdk, environment=guest)
@@ -400,10 +442,20 @@ def main():
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "signature-verifier")], consumer_sdk,
                 environment=guest)
+            run("signature-verifier-application-checks-1.2", [sys.executable, "-B",
+                str(consumer_sdk / "examples/signature-verifier/scripts/check.py"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "signature-verifier-1.2")], consumer_sdk,
+                environment=guest)
             run("ecc-burner-application-checks", [sys.executable, "-B",
                 str(consumer_sdk / "examples/ecc-burner/scripts/check.py"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "ecc-burner")], consumer_sdk,
+                environment=guest)
+            run("ecc-burner-application-checks-1.2", [sys.executable, "-B",
+                str(consumer_sdk / "examples/ecc-burner/scripts/check.py"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "ecc-burner-1.2")], consumer_sdk,
                 environment=guest)
             # A fresh copy: the check builds everything that it deploys.
             bounty_sdk = consumer_copy("consumer-sdk-bounty")
@@ -451,9 +503,17 @@ def main():
             run("wallet-application-checks", ["bash",
                 str(consumer_sdk / "examples/wallet/stand-e2e.sh")], consumer_sdk,
                 environment={**application_environment, "AVM_WALLET_WORK": str(application_evidence / "wallet")})
+            run("wallet-application-checks-1.2", ["bash",
+                str(consumer_sdk / "examples/wallet/stand-e2e.sh")], consumer_sdk,
+                environment={**application_environment, "AVM_VERSION": "1.2",
+                             "AVM_WALLET_WORK": str(application_evidence / "wallet-1.2")})
             run("fungible-token-application-checks", ["bash",
                 str(consumer_sdk / "examples/fungible-token/stand-e2e.sh")], consumer_sdk,
                 environment=application_environment)
+            run("fungible-token-application-checks-1.2", ["bash",
+                str(consumer_sdk / "examples/fungible-token/stand-e2e.sh")], consumer_sdk,
+                environment={**application_environment, "AVM_VERSION": "1.2",
+                             "AVM_TOKEN_WORK": str(application_evidence / "fungible-token-1.2")})
             run("factory-child-provenance-application-checks", ["bash",
                 str(consumer_sdk / "examples/factory-child-provenance/prove.sh")], consumer_sdk,
                 environment=application_environment)
@@ -575,6 +635,7 @@ def main():
     require(head(source) == result["source_commit"] and head(sdk) == result["sdk_commit"], "source changed during gates")
     if serial_workspace is not None:
         serial_workspace.cleanup()
+    require_example_gates(sdk, {gate["name"] for gate in result["gates"] if gate["passed"]})
     result["passed"] = True
     (evidence / "gates.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"passed": True, "gates": len(result["gates"]), "evidence": str(evidence)}))

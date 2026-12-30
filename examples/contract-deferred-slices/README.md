@@ -31,7 +31,8 @@ bash examples/contract-deferred-slices/slices.sh \
 `AVM_DEFERRED_SLICES_WORK`. Without `--out`, the script chooses a temporary
 output directory and prints its path. It builds a source copy there, leaving the
 SDK checkout or installed source bundle unchanged. Remove that output when its
-results are no longer needed.
+results are no longer needed. `--avm-version 1.2` runs the example under the
+AVM 1.2 fees; the default is 1.1.
 
 The local stand produces blocks only for a command. A slice that waits therefore
 executes with the next call of the script, not by itself; a network goes on

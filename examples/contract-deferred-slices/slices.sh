@@ -13,17 +13,23 @@ build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
 work="${AVM_DEFERRED_SLICES_WORK:-}"
+avm_version=1.1
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# the account and 10 SHELL for the FUEL of an external message.
+funding=100000000000000
+external_fuel=10000000000
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --builder|--stand|--profile|--out)
+    --builder|--stand|--profile|--out|--avm-version)
       [[ $# -ge 2 && -n $2 ]] || { echo "missing value for $1" >&2; exit 2; }
       case "$1" in
         --builder) build="$2" ;; --stand) stand="$2" ;;
         --profile) profile="$2" ;; --out) work="$2" ;;
+        --avm-version) avm_version="$2" ;;
       esac
       shift 2 ;;
     --help)
-      echo "usage: slices.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY]"
+      echo "usage: slices.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY] [--avm-version 1.1|1.2]"
       exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -54,7 +60,7 @@ fail() {
 run() {
   local command="$1"
   shift
-  "$stand" "$command" --state "$state" --wasmtime-profile "$profile" "$@"
+  "$stand" "$command" --avm-version "$avm_version" --state "$state" --wasmtime-profile "$profile" "$@"
 }
 
 tick() {
@@ -67,7 +73,7 @@ tick() {
 # call must fail with exactly that status.
 call() {
   local method="$1" args="$2" status="$3" receipt
-  tick 10000
+  tick "$external_fuel"
   receipt="$work/$method-$logical_time.json"
   if run call --address "$address" --method "$method" --args-json "$args" \
     --identity user --extra-currencies '' "${timestamps[@]}" >"$receipt" 2>"$receipt.err"; then
@@ -96,13 +102,13 @@ expect_state() {
 
 "$build" build --manifest-path "$target/Cargo.toml" >/dev/null
 run init >/dev/null
-tick 10000
+tick "$external_fuel"
 deploy=(--wasm "$artifacts/contract.wasm" --acab "$artifacts/contract.acab"
   --descriptor "$artifacts/contract.descriptor" --salt-hex 736c69636573 --init-json null "${timestamps[@]}")
 run deploy "${deploy[@]}" >"$work/funding.json" 2>/dev/null || true
 [[ "$(jq -r .error "$work/funding.json")" == funding_required ]] || fail "deploy precondition"
 address="$(jq -r .address "$work/funding.json")"
-run fund-user --address "$address" --shells 10000000 >/dev/null
+run fund-user --address "$address" --shells "$funding" >/dev/null
 run deploy "${deploy[@]}" | jq -e '.status == "ok"' >/dev/null || fail "deploy"
 expect_state 0 0 0 0000000000000000 00
 call slices.resume '{"per_slice": 10}' 1404
