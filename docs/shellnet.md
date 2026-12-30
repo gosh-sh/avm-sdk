@@ -34,8 +34,8 @@ M=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
 avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$SDK/profiles/wasmtime-release-profile.v1" --key any.key \
   --address "$M:$M" --acab "$SDK/examples/wallet/shellnet-shell-minter.acab" --method shellnet.mint \
-  --args-json '{"destination":"<dapp>:<account>","amount":10000000000,"fuel_fee_shells":1,"method_id":6078889363790058313}' \
-  --fuel-fee-shells 100000
+  --args-json '{"destination":"<dapp>:<account>","amount":100000000000000,"fuel_fee_shells":1000000000,"method_id":6078889363790058313}' \
+  --fuel-fee-shells 10000000000
 python3 -I "$SDK/examples/wallet/shellnet_read.py" account https://shellnet.ackinacki.org <dapp>:<account>
 ```
 
@@ -53,11 +53,11 @@ E=f722f0ad15ae9cca1e32dd9bb34cd0b89617d3554d0813d6651c8321169ffdd7
 avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$SDK/profiles/wasmtime-release-profile.v1" --key any.key \
   --address "$E:$E" --acab "$SDK/examples/wallet/shellnet-ecc-minter.acab" --method shellnet.mint_ecc \
-  --args-json '{"destination":"<dapp>:<account>","amount":5000000,"fuel_fee_shells":1,"method_id":6078889363790058313,"currency_id":3}' \
-  --fuel-fee-shells 100000
+  --args-json '{"destination":"<dapp>:<account>","amount":5000000,"fuel_fee_shells":1000000000,"method_id":6078889363790058313,"currency_id":3}' \
+  --fuel-fee-shells 10000000000
 ```
 
-The destination then holds `amount` of that currency, here 5000000 USDC.
+The destination then holds `amount` of that currency, here 5000000 base units of USDC.
 
 ## Deploying a contract
 
@@ -67,7 +67,7 @@ Build each contract from its own directory with `avm-contract-build build --mani
 ```sh
 avm-local-stand network-deploy --network shellnet --wasmtime-profile "$PROFILE" --key dev.key \
   --wasm contract.wasm --acab contract.acab --descriptor contract.descriptor --salt-hex <salt> \
-  --init-json '"0x<init bytes>"' --fuel-fee-shells 100000 --package-owner-key pkg.key --quote-address
+  --init-json '"0x<init bytes>"' --fuel-fee-shells 10000000000 --package-owner-key pkg.key --quote-address
 ```
 
 1. Fund the printed address from the SHELL minter.
@@ -143,12 +143,12 @@ recipient in the body. With the deployed `wallet` of gosh-sh/dex-do-2.0
 W=<dapp_id:account_id of your wallet>
 avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org \
   --wasmtime-profile "$PROFILE" --key owner.key --address "$W" --acab wallet/contract.acab \
-  --method wallet.send --args-json '"0x<the bytes above in hex>"' --fuel-fee-shells 100000
+  --method wallet.send --args-json '"0x<the bytes above in hex>"' --fuel-fee-shells 10000000000
 ```
 
 `wallet/contract.acab` is the ACAB of the wallet's build (see [Deploying a
 contract](#deploying-a-contract)). The recipient `0:<account id>` then holds the
-amount, here 1000, as SHELL; an account without code keeps it.
+amount, here 1000 base units, as SHELL; an account without code keeps it.
 
 ### From TVM to AVM
 
@@ -156,7 +156,8 @@ Any TVM wallet that can send currencies with a message body can bridge SHELL
 to AVM. It sends to the TVM endpoint `0:1b..1b` a message with:
 
 - `value` 1000000000;
-- currencies `{2: <amount plus the 1 SHELL fee>}`, for example `{2: 1000001000}`;
+- currencies `{2: <amount plus the fee>}`, for example `{2: 1000001000}`, and
+  `{2: 1300001000}` from AVM 1.2;
 - the body of the endpoint's `sendToAvm` with the AVM recipient's `dstDapp` and
   `dstAccount`. The endpoint's ABI is
   [`examples/wallet/tvm-avm-bridge.abi.json`](../examples/wallet/tvm-avm-bridge.abi.json),

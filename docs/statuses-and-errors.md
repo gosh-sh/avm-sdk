@@ -61,7 +61,7 @@ send_once() {
   avm-local-stand network-call --endpoint "$AVM_NODE" \
     --wasmtime-profile "$AVM_PROFILE" --key owner.key \
     --address "$CONTRACT_ADDRESS" --acab target/avm/contract.acab \
-    --method causal.a.version --args-json null --fuel-fee-shells 100000 \
+    --method causal.a.version --args-json null --fuel-fee-shells 10000000000 \
     --nonce "${CREATED}000" --created-at "$CREATED" --expire-at "$((CREATED + 300))"
 }
 

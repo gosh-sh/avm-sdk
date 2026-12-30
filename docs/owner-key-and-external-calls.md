@@ -74,7 +74,7 @@ the local stand, with `fund-user`:
 
 ```bash
 avm-local-stand fund-user --state "$AVM_STATE" --wasmtime-profile "$AVM_PROFILE" \
-  --address "$ADDRESS" --shells 100000 --extra-currencies 0:500
+  --address "$ADDRESS" --shells 100000000000000 --extra-currencies 0:500
 ```
 
 Replay protection is a nonce per destination account and signing key: a
@@ -94,7 +94,7 @@ destination thread and waiting for its outcome:
 avm-local-stand network-call --endpoint "$AVM_NODE" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$WALLET_ADDRESS" --acab target/avm/contract.acab \
-  --method wallet.send --args-json "$SEND_ARGS" --fuel-fee-shells 100000
+  --method wallet.send --args-json "$SEND_ARGS" --fuel-fee-shells 10000000000
 ```
 
 A call under another key ends with `status` `failed`, `error.code`

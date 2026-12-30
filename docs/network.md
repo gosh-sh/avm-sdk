@@ -33,10 +33,13 @@ network id.
 
 ## AVM versions of a network
 
-The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to use the AVM 1.2 fee scale. On a network with AVM 1.2
-[scale the FUEL reserve and the fixed fees](fuel-and-fees.md#fee-units)
-before you sign. For example, a reserve of `100000` in the commands below
-becomes `100000000000000` on 1.2. Check the rules of your destination first.
+The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to use the AVM 1.2 fee scale. The amounts in
+the commands of these guides are in [base units](fuel-and-fees.md#fee-units)
+and are enough under AVM 1.1 and 1.2: 100,000 SHELL for the address of a deploy,
+10 SHELL for the FUEL reserve of an external message and 1 SHELL for that of an
+internal message. An external message spends its whole reserve, also the part
+that its FUEL did not need. Check the rules of your destination before you
+choose other amounts.
 
 These points differ on AVM 1.0.1:
 
@@ -67,7 +70,7 @@ avm-local-stand network-deploy --endpoint "$AVM_NODE" \
   --package-owner-key package-owner.key \
   --wasm target/avm/contract.wasm --acab target/avm/contract.acab \
   --descriptor target/avm/contract.descriptor \
-  --salt-hex 01 --init-json null --fuel-fee-shells 100000 --quote-address
+  --salt-hex 01 --init-json null --fuel-fee-shells 10000000000 --quote-address
 ```
 
 `--quote-address` sends nothing. It prints the `address`, `package_id`,
@@ -153,7 +156,7 @@ it is `active`; see [Read accounts and events](#read-accounts-and-events).
 avm-local-stand network-call --endpoint "$AVM_NODE" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$CONTRACT_ADDRESS" --acab target/avm/contract.acab \
-  --method causal.a.version --args-json null --fuel-fee-shells 100000 > call.json
+  --method causal.a.version --args-json null --fuel-fee-shells 10000000000 > call.json
 ```
 
 Only the contract's [owner key](owner-key-and-external-calls.md) can call it
@@ -249,7 +252,7 @@ with `--bm-endpoint`, for a node with an `http://` or an `https://` URL:
 avm-local-stand network-call --endpoint "$AVM_NODE" --bm-endpoint "$AVM_BM" \
   --wasmtime-profile "$AVM_PROFILE" --key owner.key \
   --address "$CONTRACT_ADDRESS" --acab target/avm/contract.acab \
-  --method causal.a.version --args-json null --fuel-fee-shells 100000
+  --method causal.a.version --args-json null --fuel-fee-shells 10000000000
 ```
 
 On networks that require a ticket the command asks the BM for one and
@@ -314,14 +317,15 @@ avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$AVM_PROFILE" --key any.key \
   --address "$MINTER:$MINTER" \
   --acab examples/wallet/shellnet-shell-minter.acab --method shellnet.mint \
-  --args-json '{"destination": "<dapp_id>:<account_id>", "amount": 10000000,
-                "fuel_fee_shells": 1, "method_id": 6078889363790058313}' \
-  --fuel-fee-shells 100000 > mint.json
+  --args-json '{"destination": "<dapp_id>:<account_id>", "amount": 100000000000000,
+                "fuel_fee_shells": 1000000000, "method_id": 6078889363790058313}' \
+  --fuel-fee-shells 10000000000 > mint.json
 ```
 
-- `amount` is the SHELL the destination receives; give it as a JSON number.
-- `fuel_fee_shells` is the FUEL fee of the minter's message: at least 1 for a
-  destination in another DApp. Sent to an address without a contract it buys
+- `amount` is the SHELL the destination receives, in base units, here
+  100,000 SHELL; give it as a JSON number.
+- `fuel_fee_shells` is the FUEL reserve of the minter's message, never 0 for a
+  destination in another DApp; 1 SHELL is enough. Sent to an address without a contract it buys
   nothing and burns, so the address receives exactly `amount`.
 - `method_id` is the method the message calls, never 0. A destination without
   a contract does not run it; for a deployed contract name a method that
@@ -413,14 +417,14 @@ runs the whole path with the wallet example and new random keys in its work
 directory:
 
 1. quotes the wallet address (`network-deploy --quote-address`);
-2. mints 10,000,000 SHELL to it and waits until `/v2/account` shows them;
+2. mints 100,000 SHELL to it and waits until `/v2/account` shows them;
 3. deploys the wallet over its code, which is already published on shellnet
    (`--committed`), and waits until the account is `active` with the quoted
    code hash;
-4. mints 1,000,000 SHELL to the deployed wallet, whose `wallet.receive` keeps
+4. mints 10 SHELL to the deployed wallet, whose `wallet.receive` keeps
    them, and checks the balance;
 5. takes the cursor of the wallet's last `wallet.callback` event and sends
-   100 SHELL from the wallet to itself with a callback (`wallet.send`);
+   100 base units of SHELL from the wallet to itself with a callback (`wallet.send`);
 6. reads the one new `wallet.callback` event of the wallet from GraphQL and
    checks that the delivery's status code is 0.
 

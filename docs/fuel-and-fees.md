@@ -22,7 +22,9 @@ FUEL budget using the active public `fuel_per_shell` configuration value.
 ## Fee units
 
 Amounts on the wire are integers in base units. One SHELL is 1,000,000,000
-base units. The fee scale depends on the rules of the block:
+base units. The commands and the ABI arguments take base units: multiply an
+amount in SHELL by 1,000,000,000, so 10 SHELL is `10000000000`. The fee scale
+depends on the rules of the block:
 
 | Rules | `fee_unit` in base units | Reserve for 1,000,000 FUEL | Account creation | One code publication unit |
 |---|---:|---:|---:|---:|

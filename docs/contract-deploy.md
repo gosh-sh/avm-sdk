@@ -67,7 +67,7 @@ avm-local-stand network-deploy --endpoint "$AVM_NODE" \
   --package-owner-key package-owner.key \
   --wasm target/avm/contract.wasm --acab target/avm/contract.acab \
   --descriptor target/avm/contract.descriptor \
-  --salt-hex 01 --init-json null --fuel-fee-shells 100000 --quote-address
+  --salt-hex 01 --init-json null --fuel-fee-shells 10000000000 --quote-address
 ```
 
 With `--package-owner-key` the deploy publishes the artifacts as a new package
