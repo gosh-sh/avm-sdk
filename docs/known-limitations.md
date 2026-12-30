@@ -77,9 +77,9 @@ do instead. Each item links to the page with the details.
   configuration designates its address, its code and the currency. It exists
   for the shellnet minters; on other networks currency comes through the
   bridge. Any other mint fails with status 59 (`VM_MINT_NOT_ALLOWED`). The
-  local stand has no designated minter yet, so a mint there fails with status
-  59 as well; fund stand accounts with `fund-user`.
-
+  local stand designates a minter only with `--avm-system-minters`; without
+  that option each mint there fails with status 59 as well. Fund stand
+  accounts with `fund-user`.
 ## Local stand compared with a network
 
 - **One-step code deploy.** The stand runs a deploy that carries code in one
