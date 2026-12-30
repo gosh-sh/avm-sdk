@@ -58,7 +58,13 @@ examples/factory-child-provenance/prove.sh
 `AVM_CONTRACT_BUILD` and `AVM_LOCAL_STAND` select the binaries.
 `PROVENANCE_OUT` selects an existing/writable evidence parent;
 `PROVENANCE_KEEP=1` retains the task-owned temporary directory. The default
-removes only the directory created by this invocation.
+removes only the directory created by this invocation. `AVM_VERSION=1.2` runs
+the script under the AVM 1.2 fees; the default is 1.1.
+
+The factory, its children and the relays attach a FUEL reserve of 1 SHELL,
+1,000,000,000 base units, to each message that they send. Fund each of them with
+more than that for each message, under AVM 1.1 as well. With less the call fails
+with status 56.
 
 The script builds strict and permissive versions, then checks actual WASM:
 

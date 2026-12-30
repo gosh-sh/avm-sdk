@@ -273,7 +273,8 @@ fn outbound(destination: AccountAddress, method_id: u64, body: Vec<u8>) -> Outbo
     OutboundIntent {
         input_index: 0,
         destination,
-        fuel_fee_shells: 10_000,
+        // 1 SHELL: under AVM 1.2 it buys 1,000,000 FUEL.
+        fuel_fee_shells: 1_000_000_000,
         extra: Vec::new(),
         method_id,
         body,

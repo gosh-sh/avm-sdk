@@ -14,17 +14,19 @@ build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
 work="${AVM_DEPLOY_REPRO_WORK:-}"
+avm_version=1.1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --builder|--stand|--profile|--out)
+    --builder|--stand|--profile|--out|--avm-version)
       [[ $# -ge 2 && -n $2 ]] || { echo "missing value for $1" >&2; exit 2; }
       case "$1" in
         --builder) build="$2" ;; --stand) stand="$2" ;;
         --profile) profile="$2" ;; --out) work="$2" ;;
+        --avm-version) avm_version="$2" ;;
       esac
       shift 2 ;;
     --help)
-      echo "usage: repro.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY]"
+      echo "usage: repro.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY] [--avm-version 1.1|1.2]"
       exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -59,6 +61,10 @@ artifacts="${here}/target/avm"
 dapp_id="1111111111111111111111111111111111111111111111111111111111111111"
 ping_method_le="1c8422e2cde1ec96" # repro.ping 0x96ece1cde222841c, little-endian
 logical_time=1800000000
+# In base units, enough under the fees of 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message.
+funding=100000000000000
+external_fuel=10000000000
 
 fail() {
   echo "repro failed: $*" >&2
@@ -68,13 +74,13 @@ fail() {
 run() {
   local state="$1" command="$2"
   shift 2
-  "$stand" "$command" --state "$state" --wasmtime-profile "$profile" "$@"
+  "$stand" "$command" --avm-version "$avm_version" --state "$state" --wasmtime-profile "$profile" "$@"
 }
 
 tick() {
   logical_time=$((logical_time + 10))
   timestamps=(--block-time "$logical_time" --created-at "$logical_time"
-    --expire-at "$((logical_time + 3600))" --fuel-fee-shells 10000)
+    --expire-at "$((logical_time + 3600))" --fuel-fee-shells "$external_fuel")
 }
 
 # Two-step CLI deploy: the unfunded attempt returns the address, then fund it.
@@ -87,7 +93,7 @@ cli_deploy() {
   run "$state" deploy "${args[@]}" >"${work}/funding.json" 2>/dev/null || true
   [[ "$(jq -r .error "${work}/funding.json")" == funding_required ]] || fail "deploy precondition"
   deployed="$(jq -r .address "${work}/funding.json")"
-  run "$state" fund-user --address "$deployed" --shells 10000000 >/dev/null
+  run "$state" fund-user --address "$deployed" --shells "$funding" >/dev/null
   run "$state" deploy "${args[@]}" | jq -e '.status == "ok"' >/dev/null || fail "deploy"
 }
 
@@ -181,7 +187,7 @@ echo "largest body: 65459 bytes forwarded and delivered with a callback, one byt
 for request_callback in 00 01; do
   scenario="${work}/deploy-${request_callback}.state"
   cp "$base" "$scenario"
-  run "$scenario" fund-user --address "$child" --shells 10000000 >/dev/null
+  run "$scenario" fund-user --address "$child" --shells "$funding" >/dev/null
   call "$scenario" "$parent" repro.forward \
     "$(forward_args "$child" "$init_method_le" "$request_callback" "$deploy_body")" \
     "${work}/deploy-${request_callback}.json"
@@ -209,7 +215,7 @@ else
 fi
 
 # Real deploy-precheck failures must retain the parent's forwarding transition,
-# return its 17 SHELL and its unused 1000 SHELL reserve, and never execute init
+# return its 17 base units and its unused reserve of 1 SHELL, and never execute init
 # or mutate the target. An ordinary
 # callback control cannot establish any of these assertions. The malformed
 # deploy is the captured body with a non-zero reserved field: the sender's
@@ -230,7 +236,7 @@ for failure in active malformed wrong-address; do
       if [[ "$failure" == wrong-address ]]; then
         target="${parent%%:*}:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
       fi
-      run "$rejected" fund-user --address "$target" --shells 10000000 >/dev/null
+      run "$rejected" fund-user --address "$target" --shells "$funding" >/dev/null
     fi
     run "$rejected" inspect >"${work}/failure-before.json"
     call "$rejected" "$parent" repro.forward \
@@ -252,7 +258,7 @@ for failure in active malformed wrong-address; do
     if [[ "$request_callback" == 01 ]]; then
       [[ "$(slice "$hex" 0 1)" == 02 ]] || fail "failure callback phase"
       [[ "$(slice "$hex" 4 8)" == 3f000000 ]] || fail "VM_DEPLOY_FAILED status"
-      [[ "$(slice "$hex" 56 64)" == f903000000000000 ]] || fail "failure did not refund exactly 17 + 1000 SHELL"
+      [[ "$(slice "$hex" 56 64)" == 11ca9a3b00000000 ]] || fail "failure did not refund exactly 17 base units + 1 SHELL"
     else
       [[ "$(slice "$hex" 0 1)" == 01 ]] || fail "no-handler refund executed callback code"
     fi
@@ -264,8 +270,8 @@ done
 echo "PASS: deploy precheck failures deliver requested status 63 callbacks or no-handler refunds"
 
 # Ordinary calls in the same DApp and across DApps, to a receiver that succeeds
-# or rejects with status 1505, with and without a callback request. The 1000
-# SHELL reserve is kept on both routes: after a success its unused part goes to
+# or rejects with status 1505, with and without a callback request. The
+# reserve of 1 SHELL is kept on both routes: after a success its unused part goes to
 # the receiver and the callback returns none; after a failure the callback
 # returns it (docs/fuel-and-fees.md "Reserves And DApp Splits"; the runtime
 # follows the AVM rule for an attached reserve, which leaves the failure,
@@ -275,7 +281,7 @@ echo "PASS: deploy precheck failures deliver requested status 63 callbacks or no
 remote="$external_child"
 routes="${work}/routes.state"
 cp "$capture" "$routes"
-run "$routes" fund-user --address "$child" --shells 10000000 >/dev/null
+run "$routes" fund-user --address "$child" --shells "$funding" >/dev/null
 call "$routes" "$parent" repro.forward \
   "$(forward_args "$child" "$init_method_le" 01 "$deploy_body")" "${work}/child-deploy.json"
 has_account "$routes" "$child" || fail "same-DApp child was not created"

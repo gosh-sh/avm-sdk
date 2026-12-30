@@ -8,7 +8,7 @@
 #
 # Run from an avm-sdk checkout or a writable development copy of a release, so
 # the relative SDK path dependency resolves. Requires avm-contract-build,
-# avm-local-stand, and jq.
+# avm-local-stand, and jq. AVM_VERSION selects the rules: 1.1 (default) or 1.2.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +16,7 @@ sdk_home="${AVM_SDK_HOME:-${HOME}/.local/share/avm-sdk}"
 build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
+avm_version="${AVM_VERSION:-1.1}"
 work_parent="${PROVENANCE_OUT:-${TMPDIR:-${sdk_home}/tmp}}"
 mkdir -p "$work_parent"
 work="$(mktemp -d "${work_parent}/provenance.XXXXXXXX")"
@@ -37,6 +38,13 @@ dapp_id="1111111111111111111111111111111111111111111111111111111111111111"
 accept_method_le="41ed76d491639b31" # factory.accept 0x319b6391d476ed41, little-endian
 report_method_le="ace9611695a2bc2c" # child.report 0x2cbca2951661e9ac, little-endian
 logical_time=1800000000
+# In base units, enough under the fees of 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message.
+funding=100000000000000
+external_fuel=10000000000
+# The account init fee: ten fee units.
+init_fee=10
+[[ "$avm_version" == 1.1 ]] || init_fee=10000000000
 failures=0
 
 fail() {
@@ -49,13 +57,13 @@ run() {
   shift
   local receipt
   receipt="$(mktemp "${work}/receipt.XXXXXXXX.json")"
-  "$stand" "$command" --state "$state" --wasmtime-profile "$profile" "$@" | tee "$receipt"
+  "$stand" "$command" --avm-version "$avm_version" --state "$state" --wasmtime-profile "$profile" "$@" | tee "$receipt"
 }
 
 tick() {
   logical_time=$((logical_time + 10))
   timestamps=(--block-time "$logical_time" --created-at "$logical_time"
-    --expire-at "$((logical_time + 3600))" --fuel-fee-shells 10000)
+    --expire-at "$((logical_time + 3600))" --fuel-fee-shells "$external_fuel")
 }
 
 # Address the stand derives for a deploy, from its unfunded attempt. Sets $quoted.
@@ -69,7 +77,7 @@ quote() {
 }
 
 fund() {
-  run fund-user --address "$1" --shells 10000000 >/dev/null
+  run fund-user --address "$1" --shells "$funding" >/dev/null
 }
 
 # Two-step CLI deploy or publication. Sets $deployed.
@@ -123,15 +131,15 @@ has_account() {
 
 # Account hash of $2 in state $1.
 account_hash() {
-  "$stand" inspect --state "$1" --wasmtime-profile "$profile" |
+  "$stand" inspect --avm-version "$avm_version" --state "$1" --wasmtime-profile "$profile" |
     jq -er --arg a "$2" '.accounts[] | select(.address == $a) | .account_hash'
 }
 
-# Hash of the Uninit image of address $1 funded once with $2 SHELL. Sets $uninit_hash.
+# Hash of the Uninit image of address $1 funded once with $2 base units. Sets $uninit_hash.
 uninit_reference() {
   local reference="${work}/uninit-reference-${1#*:}-$2.state"
-  "$stand" init --state "$reference" --wasmtime-profile "$profile" --dapp-id "$dapp_id" >/dev/null
-  "$stand" fund-user --state "$reference" --wasmtime-profile "$profile" --address "$1" \
+  "$stand" init --avm-version "$avm_version" --state "$reference" --wasmtime-profile "$profile" --dapp-id "$dapp_id" >/dev/null
+  "$stand" fund-user --avm-version "$avm_version" --state "$reference" --wasmtime-profile "$profile" --address "$1" \
     --shells "$2" >/dev/null
   uninit_hash="$(account_hash "$reference" "$1")"
 }
@@ -193,20 +201,20 @@ child_address() {
 
 # Relay $1 forges the deploy of a child of factory $2 with salt $3, to the
 # prefunded address $4. Sets $forge_ok to yes when no child is committed, the
-# target funding paid exactly $5 SHELL and the relay call stayed valid with its
+# target funding paid exactly $5 base units and the relay call stayed valid with its
 # state unchanged.
 forge() {
   local relay="$1" named="$2" salt="$3" target="$4" fee="$5" before after
   read_state "$relay"
   before="$hex"
-  uninit_reference "$target" 10000000
+  uninit_reference "$target" "$funding"
   [[ "$(account_hash "$state" "$target")" == "$uninit_hash" ]] || fail "forged child funding precondition"
   tick
   run call --address "$relay" --method relay.forge --args-json "\"0x${named/:/}${salt}\"" \
     --identity user --extra-currencies '' "${timestamps[@]}" >"${work}/forge.json"
   after="$(account_hash "$state" "$target")"
   if [[ "$fee" != 0 ]]; then
-    uninit_reference "$target" $((10000000 - fee))
+    uninit_reference "$target" $((funding - fee))
   fi
   forge_ok=no
   if ! has_account "$target" && [[ "$after" == "$uninit_hash" ]] &&
@@ -271,12 +279,12 @@ expect_ok "4 forged deploy, same version: the DApp boundary refuses it outside t
 # In the relay's own DApp the forged deploy of a child named after the
 # factory's account id reaches the child's init, which refuses a deployer other
 # than the factory it names. No child is committed; the existing target funding
-# pays the fixed 10 SHELL init fee once. The relay call remains valid.
+# pays the fixed init fee once. The relay call remains valid.
 named_4="${relay_v1%%:*}:${factory#*:}"
 child_address "$salt_4" "$selection_v1" "$named_4"
 child_4_relay="$quoted"
 fund "$child_4_relay"
-forge "$relay_v1" "$named_4" "$salt_4" "$child_4_relay" 10
+forge "$relay_v1" "$named_4" "$salt_4" "$child_4_relay" "$init_fee"
 expect_ok "4 forged deploy in the relay's DApp: the child refuses a deployer other than its factory" case_4
 
 # 5. Version 2 of the package, whose child accepts any deployer, is published

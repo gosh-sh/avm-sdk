@@ -41,6 +41,10 @@ const FORWARD_METHOD_ID: u64 = 0xe5fc_1714_1fa5_6ba2;
 const PING_METHOD_ID: u64 = 0x96ec_e1cd_e222_841c;
 const CALLBACK_METHOD_ID: u64 = 0x72ba_0382_87dc_1d84;
 
+// The FUEL reserve of a forwarded message, 1 SHELL: under AVM 1.2 it buys
+// 1,000,000 FUEL.
+const FORWARD_FUEL_SHELLS: u128 = 1_000_000_000;
+
 const INVALID_STATE: u32 = 1500;
 const INIT_BODY_TOO_LARGE: u32 = 1501;
 const INVALID_FORWARD_ARGS: u32 = 1502;
@@ -126,7 +130,7 @@ fn forward(input: MessageInput<'_>) -> MessageOutput {
     output.outbound_intents = vec![OutboundIntent {
         input_index: 0,
         destination: AccountAddress { dapp_id, account_id },
-        fuel_fee_shells: 1000,
+        fuel_fee_shells: FORWARD_FUEL_SHELLS,
         extra: vec![CurrencyAmount { currency_id: 2, amount: 17 }],
         method_id,
         body: args[FORWARD_HEADER_BYTES..].to_vec(),

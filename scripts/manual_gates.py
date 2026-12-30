@@ -380,6 +380,9 @@ def main():
             run("sdk-deploy-callback-delivery", ["bash", str(sdk / "examples/deploy-callback-repro/repro.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "deploy-callback-repro")], sdk, environment=guest)
+            run("sdk-deploy-callback-delivery-1.2", ["bash", str(sdk / "examples/deploy-callback-repro/repro.sh"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "deploy-callback-repro-1.2")], sdk, environment=guest)
             run("sdk-internal-event-reads", ["bash", str(sdk / "examples/internal-event-reads/reads.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "internal-event-reads")], sdk, environment=guest)
@@ -438,6 +441,9 @@ def main():
             run("factory-child-provenance-application-checks", ["bash",
                 str(consumer_sdk / "examples/factory-child-provenance/prove.sh")], consumer_sdk,
                 environment=application_environment)
+            run("factory-child-provenance-application-checks-1.2", ["bash",
+                str(consumer_sdk / "examples/factory-child-provenance/prove.sh")], consumer_sdk,
+                environment={**application_environment, "AVM_VERSION": "1.2"})
 
         run_groups((tools_and_bounty, revenue_hub, remaining_applications))
 

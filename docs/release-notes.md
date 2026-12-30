@@ -94,6 +94,9 @@
   same FUEL as 100,000,000,000,000 base units on 1.2. Update fee fields and
   funding amounts together. Transferred balances keep their units. See
   [FUEL and SHELL](fuel-and-fees.md#fee-units).
+- The examples `deploy-callback-repro` and `factory-child-provenance` attach a
+  FUEL reserve of 1 SHELL to each message, so the same contract works under
+  AVM 1.1 and 1.2. Fund their accounts with more than 1 SHELL for each message.
 - For a new name package such as the DNS package, use `network-deploy`
   with `--no-package-owner` if it has no package owner. The DNS root
   creates the name accounts. See [deploy options](cli-reference.md#network-client).

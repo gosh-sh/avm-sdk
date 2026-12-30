@@ -25,7 +25,14 @@ Python 3 and `jq` are required. The corresponding environment variables are
 `AVM_DEPLOY_REPRO_WORK`. Without `--out`, the script chooses a temporary output
 directory and prints its path. It builds a source copy there, leaving the SDK
 checkout or installed source bundle unchanged. Remove that output when its
-results are no longer needed.
+results are no longer needed. `--avm-version 1.2` runs the example under the
+AVM 1.2 fees; the default is 1.1.
+
+The parent attaches a FUEL reserve of 1 SHELL, 1,000,000,000 base units, to each
+message that it forwards. Fund it with more than that for each message, under
+AVM 1.1 as well. With less the forward fails with status 56. For what happens
+to the unused part see
+[execution charge](../../docs/fuel-and-fees.md#reserves-and-dapp-splits).
 
 The assertions cover ordinary callback delivery in the same DApp and across
 DApps, with a successful or rejecting receiver, a forward of the largest body
