@@ -4,6 +4,7 @@ members = ["contracts/escrow", "contracts/receiver", "tests"]
 default-members = ["contracts/escrow"]
 
 [profile.release]
+overflow-checks = true
 opt-level = "s"
 lto = true
 codegen-units = 1

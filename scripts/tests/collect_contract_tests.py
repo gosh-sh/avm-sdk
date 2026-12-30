@@ -15,6 +15,7 @@ def main():
     for name in ('contract', 'builder', 'stand', 'profile', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--optimizer', type=Path, help='Capture wasm-opt calls made through PATH')
+    parser.add_argument('--measurement', type=Path, help='Also select the resources and write avm-memory.json; a new directory for the evidence')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
@@ -59,6 +60,15 @@ def main():
         (args.output / (label + '.stderr')).write_bytes(result.stderr)
         if result.returncode:
             raise SystemExit(f'{label} failed; inspect the capture output')
+    if args.measurement:
+        selection = [sys.executable, '-B', Path(__file__).with_name('measure_contract_resources.py').resolve(),
+            '--corpus', args.output, '--sdk', contract.parent, '--builder', args.builder.resolve(),
+            '--stand', args.stand.resolve(), '--profile', args.profile.resolve(), '--output', args.measurement.resolve()]
+        if args.optimizer:
+            selection += ['--optimizer', args.optimizer.resolve()]
+        subprocess.run(list(map(str, selection)), check=True)
+        print('PASS: avm-memory.json written; rerun the complete command on deployment artifacts')
+        return
     print('PASS: test command captured; select resources and rerun the complete command on deployment artifacts')
 
 

@@ -313,8 +313,8 @@ successful transfer.
 
 On a network, the events of a message are recorded in the block that
 executes it. The `network-call` and `network-deploy` results report the
-message status; `network-deploy --bm-endpoint` also reads the deployed account
-to confirm the deploy. Neither reads events, and neither `consumed` nor the
+message status; `network-deploy` with `--network` or `--bm-endpoint` also reads
+the deployed account to confirm the deploy. Neither reads events, and neither `consumed` nor the
 confirmation `desired_state_active` shows that a particular message deployed
 an account. On shellnet the Block Manager indexes the AVM events of
 finalized blocks and serves them in the GraphQL query

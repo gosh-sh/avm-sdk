@@ -52,6 +52,19 @@ three currencies, a burn above the balance (status 56), a burn above the
 currency count limit (status 44), contract failure and replay.
 See its [instructions](ecc-burner/README.md).
 
+### `contract-close`
+
+The owner closes a vault and pays its remaining balances to another account.
+[Run the example](../docs/self-destruct.md#try-it-on-the-local-stand).
+
+### `contract-deferred-slices`
+
+A checksum that is too long for one call, computed in slices: the contract
+sends itself a deferred message for each slice, which executes in a later
+block. The check covers the slices, the status while one waits and the recovery
+from a slice that runs out of FUEL. See its
+[instructions](contract-deferred-slices/README.md).
+
 ### `internal-event-reads`
 
 An emitter, a caller and a reader in three DApps. The caller declares reads of

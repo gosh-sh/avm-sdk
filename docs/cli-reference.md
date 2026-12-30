@@ -14,7 +14,7 @@ avm-contract-build build --manifest-path <Cargo.toml>
 
 The contract directory must contain `avm-contract.toml` and its Cargo workspace
 must have a reviewed `Cargo.lock`. Rust/Cargo 1.99.1 is enforced. Successful output is
-written to `target/avm` below that directory. The SDK 0.7.7 builder enables
+written to `target/avm` below that directory. The SDK 0.8.0 builder enables
 `+wide-arithmetic`; its receipt records the exact guest compiler, Cargo and
 target flags. The native host compiler in the release profile is a separate
 identity, Rust/Cargo 1.98.0.
@@ -55,8 +55,13 @@ without executing it.
 Stateful stand commands require:
 
 ```text
-avm-local-stand <command> --state <path> --wasmtime-profile <path> [options]
+avm-local-stand <command> --state <path> --wasmtime-profile <path>
+  [--avm-version 1.1|1.2] [options]
 ```
+
+`--avm-version` selects the rules of the stand; the default is `1.1`. With
+`1.2`, pass it on every command of a state file, beginning with `init`. See
+[AVM versions of a network](network.md#avm-versions-of-a-network).
 
 Commands and command-specific options:
 
@@ -116,37 +121,41 @@ Three `avm-local-stand` commands build, sign and send external messages to a
 network node. They keep no local state and print one JSON object:
 
 ```text
-avm-local-stand network-call --endpoint <url> [--token-file <path>]
-  --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <url>] --key <path>
+avm-local-stand network-call (--network <name> | --endpoint <url>[,<url>...]) [--token-file <path>]
+  --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <url>[,<url>...]] --key <path>
   --address <dapp_id:account_id> --acab <path> --method <name>
   --args-json <json> --fuel-fee-shells <n> [--nonce <n>]
-  [--created-at <s>] [--expire-at <s>]
-avm-local-stand network-deploy --endpoint <url> [--token-file <path>]
-  --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <url>] --key <path>
+  [--created-at <s>] [--expire-at <s>] [--until queued]
+avm-local-stand network-deploy (--network <name> | --endpoint <url>[,<url>...]) [--token-file <path>]
+  --wasmtime-profile <path> [--network-id <hex>] [--bm-endpoint <url>[,<url>...]] --key <path>
   --wasm <path> --acab <path> --descriptor <path>
-  (--package-owner-key <path> | --committed) --salt-hex <hex>
+  (--package-owner-key <path> | --no-package-owner | --committed) --salt-hex <hex>
   --init-json <json> [--owner-id <hex>] --fuel-fee-shells <n>
   [--created-at <s>] [--expire-at <s>] [--quote-address]
-avm-local-stand network-status --endpoint <url> [--token-file <path>]
+avm-local-stand network-status (--network <name> | --endpoint <url>[,<url>...]) [--token-file <path>]
   --message-hash <hex>
 ```
 
-- `--endpoint` is the node's HTTP API base URL: `http://host:port` for a
+- `--network` is `shellnet` or `mainnet`. The command sends to the nodes that
+  this SDK lists for the network, and `network-deploy` confirms the deploy with
+  its Block Managers. `mainnet` has no listed node yet: name one with
+  `--endpoint`. The message is sent without a token; when a listed node requires
+  a token or a ticket, the command gets it from these Block Managers and sends
+  the same signed message again.
+- `--endpoint` replaces the nodes of the network. It is the HTTP API base URL
+  of a node: `http://host:port` for a
   local or private node, for example `http://10.0.0.1:8600`, or
-  `https://host[:port]`, where the port defaults to 443. On shellnet it is a
-  Block Keeper's HTTPS API, for example
-  `https://shellnet-1.testbk.ackinacki.org`; see
-  [Shellnet](network.md#shellnet). `--token-file` holds
-  the API token that the node may require; it is sent as
+  `https://host[:port]`, where the port defaults to 443. Several URLs are
+  separated by commas: when one fails, the next one gets the same message; see
+  [several nodes](network.md#several-nodes). `--token-file` holds
+  the API token that the nodes may require; it is sent to each of them as
   `Authorization: Bearer <token>`.
-- `--bm-endpoint` is a Block Manager's base URL in the same forms, for
-  example `http://10.0.0.2:8600`; on shellnet
-  `https://shellnet.ackinacki.org`. The command reads the BM's current attribution token
-  with `GET /v2/avm/bm_token` and sends it with the message in
-  `bm_auth_token`; it fails without sending when the BM gives no token. The
-  option is optional; BM public endpoints are still being updated. On
-  shellnet send without it for now: messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. The
-  API token of `--token-file` is not sent to the BM. See
+- `--bm-endpoint` takes one or more comma-separated Block Manager URLs and
+  replaces those of the network.
+  The command asks them in order for a token and, when needed, a ticket.
+  On shellnet send without it for now: messages with a BM token are currently
+  queued but not executed on shellnet, a known issue under investigation.
+  The API token of `--token-file` goes only to the node. See
   [Block Manager attribution](network.md#block-manager-attribution).
 - `--key` and `--package-owner-key` name an ed25519 key file: the 32-byte
   secret seed as 64 hex digits, or a JSON file
@@ -162,9 +171,16 @@ avm-local-stand network-status --endpoint <url> [--token-file <path>]
   accepted only with a nonce above the last one accepted for the destination
   and key, so pass `--nonce` to send several calls in the same millisecond or
   to repeat a call deliberately.
+- `--until queued` ends `network-call` when a node has accepted the message,
+  without waiting for its outcome. `status` is then `not_final` and the exit
+  status 2. The message is only taken: it is not executed yet, and the node can
+  still reject or drop it. Read its outcome with `network-status` at the node in
+  the outcome's `url` before you rely on it; the answer can be `404` for a
+  moment.
 - `network-deploy` signs the deploy with `--key` and nonce 1, the first
   external of that key to the new address. With `--package-owner-key` it
-  publishes the artifacts as a new package owned by that key; with
+  publishes the artifacts as a new package owned by that key. Use
+  `--no-package-owner` to publish a package without an owner. With
   `--committed` it deploys over the committed code of the same artifacts,
   which must already be published. `--owner-id` defaults to the public key of
   `--key`. `--quote-address` prints the address, package and selection ids
@@ -179,20 +195,26 @@ the same bytes to the first producer the answer names. A producer named
 without a scheme takes the scheme of the request; over HTTPS a producer named
 without a port takes port 443, and over HTTP the producer must name its port.
 A request over HTTPS follows
-only an HTTPS producer. HTTPS connections use TLS 1.3 and check the server
+only an HTTPS producer. A node that cannot take a large message now answers
+`TOO_MANY_LARGE_REQUESTS` or `REQUEST_BODY_TIMEOUT`; the command sends it the
+same bytes again after a pause, until `expire_at`. HTTPS connections use TLS 1.3 and check the server
 certificate against the public web roots bundled with the command (Mozilla's
 root store). It then reads
-`GET /v2/avm/messages/{message_hash}` every 0.5 seconds while the message is
-`queued` or the node answers `404` (it may not list the message yet), and stops
-10 seconds after its `expire_at`: a node removes an
+`GET /v2/avm/messages/{message_hash}` every 0.5 seconds until the node names
+an outcome, and stops 10 seconds after the message's `expire_at`: a node removes an
 expired message from its queue only when the next message arrives for the
-same thread, so the status can stay `queued` after `expire_at`. The result's `outcome` holds
+same thread, so the status can stay `queued` after `expire_at`. An answer that
+names no outcome, such as `404` (the node may not list the message yet, or no
+longer), and a read without an answer do not end the wait. The result's `outcome` holds
 `message_hash`, `status`, `error`, `http_status`, the final `url` and the
-number of `posts` and `polls`. `status` is `consumed`, `not_final`, `failed`
-or `refused`; [message statuses and common errors](statuses-and-errors.md#network-message-statuses)
-explains each value and what to do.
+number of `posts` and `polls`. `status` is `consumed`, `not_final`, `failed`,
+`refused` or `unknown`; [message statuses and common errors](statuses-and-errors.md#network-message-statuses)
+explains each value and what to do. `failed` is always an outcome that a node
+named. With `unknown` no node named one: the message can have executed, and
+the outcome's `advice` says
+[what to do](statuses-and-errors.md#when-the-status-is-unknown).
 
-With `--bm-endpoint`, `network-deploy` also confirms the deploy with the
+With `--network` or `--bm-endpoint`, `network-deploy` also confirms the deploy with the
 Block Manager's `GET /v2/account`: it does not send to an address whose
 account is already active (`already_active`), and after `consumed` it reads
 the account every 2 seconds, for at most 600 seconds in all, until it is
@@ -203,9 +225,10 @@ the `outcome` of the send stays in the output; see
 
 The command exits with status 0 only for `consumed` with, for a confirmed
 deploy, `confirmation.status` `desired_state_active`, and `network-deploy
---quote-address` with 0 after building the deploy; otherwise with status 2. `network-status` makes one
-status read with the same fields. Only the node that queued a message knows
-its status, for 10 minutes. Apart from the account reads of a confirmed deploy, these commands read nothing else from a network;
+--quote-address` with 0 after building the deploy. It exits with status 3 when
+`status` is `unknown`, and otherwise with status 2. `network-status` makes one
+status read with the same fields and exit statuses; a `404` is `unknown`. Only
+the node that queued a message knows its status, for at most 10 minutes. Apart from the account reads of a confirmed deploy, these commands read nothing else from a network;
 see [what you can read from a network](network.md#what-you-can-read-from-a-network-today).
 
 ## Additional tooling

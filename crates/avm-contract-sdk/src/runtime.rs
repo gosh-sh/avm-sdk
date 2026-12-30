@@ -487,3 +487,12 @@ pub fn dispatch_mint_burn_message<T: crate::MintBurnContract, const N: usize>(
     };
     arena.write_output(output_len, |writer| write_mint_burn_output(writer, &output, &mints, &burns))
 }
+
+#[cfg(feature = "deferred-self")]
+pub(crate) mod deferred;
+
+#[cfg(feature = "self-destruct")]
+#[path = "self_destruct_runtime.rs"]
+mod self_destruct;
+#[cfg(feature = "self-destruct")]
+pub use self_destruct::dispatch_self_destruct_message;

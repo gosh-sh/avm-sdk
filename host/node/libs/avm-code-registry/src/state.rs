@@ -15,6 +15,24 @@ struct RegistryState {
     records: OrdMap<[u8; 33], Arc<Vec<u8>>>,
 }
 
+impl CodeRegistryState {
+    /// Whether this version holds a record under `key`.
+    pub fn contains(&self, key: RegistryKey) -> bool {
+        self.0.records.contains_key(&encode_registry_key(key))
+    }
+
+    /// The same tree and records under the config of the next protocol
+    /// version. The root does not depend on the config.
+    #[must_use]
+    pub fn with_config_hash(&self, config_hash: [u8; 32]) -> Self {
+        Self(Arc::new(RegistryState {
+            config_hash,
+            tree: self.0.tree.clone(),
+            records: self.0.records.clone(),
+        }))
+    }
+}
+
 impl fmt::Debug for CodeRegistryState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CodeRegistryState")

@@ -8,9 +8,9 @@ license-file.workspace = true
 [lib]
 
 [dependencies]
-yoke = { version = "0.8.3", features = ["derive"] }
 avm-canonical = { path = "../avm-canonical" }
 avm-config = { path = "../avm-config" }
 avm-types = { path = "../avm-types" }
 blake3 = "1.8.2"
+yoke = { version = "0.8.3", features = ["derive"] }
 

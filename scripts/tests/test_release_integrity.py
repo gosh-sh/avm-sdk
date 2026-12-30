@@ -71,7 +71,7 @@ def payload():
     }]}})
     features = next(line.split(b"=", 1)[1].decode().split(",") for line in profile.splitlines()
                     if line.startswith(b"wasmtime_required_features="))
-    engine_id = "registry+https://github.com/rust-lang/crates.io-index#wasmtime@48.0.8"
+    engine_id = "registry+https://github.com/rust-lang/crates.io-index#wasmtime@48.0.12"
     engine = {"package_id": engine_id, "features": features,
               "scope": "Inert independent regression fixture; no compiler executed"}
     files["provenance/cargo-artifacts.jsonl"] = json_bytes({
@@ -407,7 +407,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_published_wasmtime36_profile_grammar_remains_verifiable_but_not_mixable(self):
         current = PROFILE.read_bytes()
-        historical = current.replace(b"instance_pre_abi_revision=2", b"instance_pre_abi_revision=1").replace(b"fuel_semantics_revision=5", b"fuel_semantics_revision=4")
+        historical = current.replace(b"instance_pre_abi_revision=2", b"instance_pre_abi_revision=1").replace(b"fuel_semantics_revision=6", b"fuel_semantics_revision=4").replace(b"+measured_host_frame_bytes", b"")
         marker = b"instance_pre_abi_revision=1\n"
         legacy = historical[:historical.index(marker) + len(marker)].replace(
             b"wasm_component_model_more_async_builtins=", b"wasm_component_model_async_builtins=")

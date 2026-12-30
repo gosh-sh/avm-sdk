@@ -106,7 +106,7 @@ pub fn encode_snapshot_cut_manifest_v1(
             header(checkpoint_block_id, checkpoint_height, config_hash, routing_view_id);
         commit.snapshot_chunk_count = u64::from(count);
         commit.snapshot_total_bytes = validate_members(members, &commit)?;
-        scratch.try_reserve(length.saturating_sub(scratch.len())).map_err(|_| INVALID)?;
+        scratch.reserve(length.saturating_sub(scratch.len()));
         scratch.clear();
         scratch.extend_from_slice(MAGIC);
         scratch.extend_from_slice(&1_u32.to_le_bytes());
@@ -154,10 +154,7 @@ pub fn parse_snapshot_cut_manifest_v1(
             read_array(bytes, 52, INVALID)?,
             read_array(bytes, 84, INVALID)?,
         );
-        let mut members = Vec::new();
-        members
-            .try_reserve_exact(usize::try_from(count).map_err(|_| INVALID)?)
-            .map_err(|_| INVALID)?;
+        let mut members = Vec::with_capacity(usize::try_from(count).map_err(|_| INVALID)?);
         for raw in bytes[HEADER_LEN..].as_chunks::<MEMBER_LEN>().0.iter() {
             let avm_present = match raw[82] {
                 0 => false,

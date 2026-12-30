@@ -18,8 +18,9 @@ DApp id, a colon, and 64 lowercase hex digits of the account id.
 - The DApp id is a routing namespace. Accounts of one DApp can send most internal
   messages to each other without a SHELL charge while they stay in the same
   routing partition; see [which routes are free](fuel-and-fees.md#which-routes-are-free).
-- The account id is derived from the UI name, the package, the owner id, the
-  salt and the hash of the `init` data, so it is known before the deploy.
+- An ordinary account id comes from the package, owner id, salt and hash of
+  the `init` data. A DNS name account id comes from the DNS package id and
+  the name. The DNS root deploys it inside its own DApp.
   `deploy --quote-address` on the stand and `network-deploy --quote-address`
   print it.
 
@@ -57,6 +58,26 @@ writes the deploy's `owner_id` there. See
 
 See [FUEL and SHELL](fuel-and-fees.md) and
 [runtime limits](runtime-limits.md).
+
+## Arithmetic
+
+`avm-contract-build` compiles every contract with integer overflow checks. A
+`+`, `-`, `*` or negation whose result does not fit its type stops
+the call with status 30 (`VM_WASM_TRAP`) instead of giving a wrong number, and so
+does a shift by the width of the type or more. This holds for
+every integer type, in the dependencies of the contract too. The effects of the
+call are not kept; its charge is.
+The builder sets this itself: `overflow-checks = false` in a `Cargo.toml` has
+no effect.
+
+- **Expected overflow:** a user's input that can overflow is better an error of
+  your contract than a trap. Use `checked_add`, `checked_sub` and `checked_mul`
+  and return an error code.
+- **Wrapping on purpose:** hashes, checksums and random number generators often
+  wrap. Write it explicitly with `wrapping_add`, `wrapping_mul`,
+  `overflowing_sub` or `core::num::Wrapping`; these never trap.
+- **`as` is not checked:** `amount as u64` silently cuts a larger `u128`. Use
+  `u64::try_from(amount)` and handle the error.
 
 ## Burning currency
 

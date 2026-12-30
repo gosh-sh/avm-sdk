@@ -176,9 +176,12 @@ macro_rules! export_message_contract {
         const _: [for<'a> fn($crate::MessageInput<'a>) -> $crate::MessageOutput; 2] =
             [<$contract as $crate::Contract>::init, <$contract as $crate::Contract>::process_message];
     };
-    // The guest exports. `process_message` calls `$dispatch`: `dispatch_message`,
-    // or `dispatch_mint_message` for `export_mint_contract!`.
     (@exports $contract:ty, $arena_bytes:expr, $dispatch:ident) => {
+        $crate::export_message_contract!(@exports $contract, $arena_bytes, dispatch_init, $dispatch);
+    };
+    // The guest exports. `init` calls `$init`. `process_message` calls `$dispatch`: `dispatch_message`,
+    // or `dispatch_mint_message` for `export_mint_contract!`.
+    (@exports $contract:ty, $arena_bytes:expr, $init:ident, $dispatch:ident) => {
         #[cfg(target_arch = "wasm32")]
         const _: () = assert!($arena_bytes > 0 && $arena_bytes <= u32::MAX as usize,
             "arena capacity is missing; measure contract tests, set build.arena_bytes or the macro arena_bytes parameter");
@@ -203,7 +206,7 @@ macro_rules! export_message_contract {
         #[cfg(target_arch = "wasm32")]
         #[no_mangle]
         pub extern "C" fn init(input_ptr: u32, input_len: u32) -> u64 {
-            $crate::dispatch_init::<$contract, { $arena_bytes }>(
+            $crate::$init::<$contract, { $arena_bytes }>(
                 &__AVM_GUEST_ARENA,
                 input_ptr,
                 input_len,
@@ -231,20 +234,22 @@ macro_rules! export_batch_contract {
     };
     ($contract:ty, arena_bytes = $arena_bytes:expr) => {
         $crate::export_message_contract!($contract, arena_bytes = $arena_bytes);
+        $crate::export_batch_contract!(@exports $contract, $arena_bytes, dispatch_batch);
 
+        #[cfg(not(target_arch = "wasm32"))]
+        const _: for<'a> fn($crate::BatchInput<'a>) -> $crate::BatchOutput =
+            <$contract as $crate::BatchContract>::process_batch;
+    };
+    (@exports $contract:ty, $arena_bytes:expr, $dispatch:ident) => {
         #[cfg(target_arch = "wasm32")]
         #[no_mangle]
         pub extern "C" fn process_batch(input_ptr: u32, input_len: u32) -> u64 {
-            $crate::dispatch_batch::<$contract, { $arena_bytes }>(
+            $crate::$dispatch::<$contract, { $arena_bytes }>(
                 &__AVM_GUEST_ARENA,
                 input_ptr,
                 input_len,
             )
         }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        const _: for<'a> fn($crate::BatchInput<'a>) -> $crate::BatchOutput =
-            <$contract as $crate::BatchContract>::process_batch;
     };
 }
 
@@ -333,3 +338,42 @@ macro_rules! export_mint_burn_contract {
         };
     };
 }
+
+// The deferred self-messages follow every other item of this file, so a contract
+// built without the feature `deferred-self` keeps its exact WASM.
+#[cfg(feature = "deferred-self")]
+mod deferred;
+#[cfg(feature = "deferred-self")]
+pub use deferred::encode_deferring_batch_output;
+#[cfg(feature = "deferred-self")]
+pub use deferred::encode_deferring_message_output;
+#[cfg(feature = "deferred-self")]
+pub use deferred::DeferredMessage;
+#[cfg(feature = "deferred-self")]
+pub use deferred::DeferringBatchContract;
+#[cfg(feature = "deferred-self")]
+pub use deferred::DeferringContract;
+#[cfg(feature = "deferred-self")]
+pub use deferred::MaybeDeferred;
+#[cfg(all(target_arch = "wasm32", feature = "deferred-self"))]
+#[doc(hidden)]
+pub use runtime::deferred::dispatch_deferring_batch;
+#[cfg(all(target_arch = "wasm32", feature = "deferred-self"))]
+#[doc(hidden)]
+pub use runtime::deferred::dispatch_deferring_init;
+#[cfg(all(target_arch = "wasm32", feature = "deferred-self"))]
+#[doc(hidden)]
+pub use runtime::deferred::dispatch_deferring_message;
+
+/// The status of an execution that sends a deferred message to its own account
+/// while another one of the account still waits. Nothing of it commits; the
+/// sender of its input receives the status in the callback that it requested.
+pub const VM_DEFERRED_MESSAGE_WAITS: u32 = 66;
+
+#[cfg(feature = "self-destruct")]
+mod self_destruct;
+#[cfg(all(feature = "self-destruct", target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use runtime::dispatch_self_destruct_message;
+#[cfg(feature = "self-destruct")]
+pub use self_destruct::{encode_self_destruct_output, SelfDestructContract, SelfDestructOutput};

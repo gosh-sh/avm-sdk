@@ -55,6 +55,7 @@ def main():
     run("format", ["cargo", "+1.99.1", "fmt", "--all", "--", "--check"])
     run("native-clippy", ["cargo", "+1.99.1", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--", "-D", "warnings"])
     run("native-tests", ["cargo", "+1.99.1", "test", "--workspace", "--locked", "--offline"])
+    run("build-wallet", [args.builder, "build", "--manifest-path", ROOT.parent / "wallet/Cargo.toml"])
     for contract in ("escrow", "receiver"):
         run("build-" + contract, [args.builder, "build", "--manifest-path", ROOT / "contracts" / contract / "Cargo.toml"])
         provenance = (ROOT / "contracts" / contract / "target/avm-build-provenance.txt").read_text()

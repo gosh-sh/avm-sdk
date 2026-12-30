@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "avm-contract-close"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+avm-contract-sdk = { path = "../../crates/avm-contract-sdk", features = ["self-destruct"] }
+
+[profile.release]
+overflow-checks = true

@@ -2,19 +2,29 @@
 
 //! Canonical AVM message parsing, hashing, and internal-message construction.
 
-use avm_canonical::{
-    checked_slice, hash_domain, read_u128_le, read_u16_le, read_u32_le, read_u64_le,
-    CanonicalError, HashDomain,
-};
-use avm_config::AvmExecutionConfig;
-use avm_types::{AccountAddress, CurrencyAmount, DiagRecord, MessageHash};
 use core::cmp::Ordering;
+
+use avm_canonical::checked_slice;
+use avm_canonical::hash_domain;
+use avm_canonical::read_u128_le;
+use avm_canonical::read_u16_le;
+use avm_canonical::read_u32_le;
+use avm_canonical::read_u64_le;
+use avm_canonical::CanonicalError;
+use avm_canonical::HashDomain;
+use avm_config::AvmExecutionConfig;
+use avm_types::AccountAddress;
+use avm_types::CurrencyAmount;
+use avm_types::DiagRecord;
+use avm_types::MessageHash;
 
 const INTERNAL_KIND: u8 = 0;
 const EXTERNAL_KIND: u8 = 1;
 
 const INTERNAL_HEADER_LEN: usize = 176;
 const EXTERNAL_HEADER_LEN: usize = 192;
+const INTERNAL_DESTINATION_OFFSET: usize = 112;
+const EXTERNAL_DESTINATION_OFFSET: usize = 48;
 const CALLBACK_HEADER_LEN: usize = 100;
 const CALLBACK_REQUEST_LEN: usize = 8;
 const EVENT_READ_PREFIX_LEN: usize = 4;
@@ -29,8 +39,30 @@ const FLAG_EVENT_READS: u8 = 1 << 3;
 /// message-format.md `flags.is_vm_credit`: a VM system message, which only the
 /// VM builds.
 const FLAG_VM_CREDIT: u8 = 1 << 4;
+const FLAG_SELF_DESTRUCT_CREDIT: u8 = 1 << 6;
+const SELF_DESTRUCT_CREDIT_FLAGS: u8 = FLAG_VM_CREDIT | FLAG_SELF_DESTRUCT_CREDIT;
+/// message-format.md "Deferred self-messages".
+const FLAG_DEFERRED: u8 = 1 << 5;
 const INTERNAL_FLAG_MASK: u8 =
     FLAG_CALLBACK | FLAG_DEPLOY | FLAG_CALLBACK_REQUEST | FLAG_EVENT_READS | FLAG_VM_CREDIT;
+
+/// The one place that decides whether an account may send itself a deferred
+/// message (message-format.md "Deferred self-messages"). It admits the message
+/// flag `is_deferred` and the output flags `has_deferred_outbound`; where it is
+/// `false`, these bits are reserved.
+pub const fn deferred_self_messages_allowed(config: &AvmExecutionConfig) -> bool {
+    !config.legacy_balance_rules
+}
+
+fn internal_flag_mask(config: &AvmExecutionConfig) -> u8 {
+    if !deferred_self_messages_allowed(config) {
+        INTERNAL_FLAG_MASK
+    } else if config.fee_unit() == avm_config::whole_shells(1) {
+        INTERNAL_FLAG_MASK | FLAG_DEFERRED | FLAG_SELF_DESTRUCT_CREDIT
+    } else {
+        INTERNAL_FLAG_MASK | FLAG_DEFERRED
+    }
+}
 
 const FLAG_EXTERNAL_SIGNED: u8 = 1 << 0;
 const FLAG_EXTERNAL_DEPLOY: u8 = 1 << 1;
@@ -151,6 +183,7 @@ pub enum MessageBuildError {
     ExtraCurrenciesDuplicate,
     InternalEventReadsUnsorted,
     InternalEventReadsDuplicate,
+    InvalidFlags,
     LengthOverflow,
 }
 
@@ -170,6 +203,7 @@ impl MessageBuildError {
             Self::ExtraCurrenciesDuplicate => "ExtraCurrenciesDuplicate",
             Self::InternalEventReadsUnsorted => "InternalEventReadsUnsorted",
             Self::InternalEventReadsDuplicate => "InternalEventReadsDuplicate",
+            Self::InvalidFlags => "InvalidFlags",
             Self::LengthOverflow => "LengthOverflow",
         }
     }
@@ -256,10 +290,16 @@ impl<'a> InternalMessageView<'a> {
         self.flags & FLAG_DEPLOY != 0
     }
 
-    /// A VM system message, the Library credit of an AccountBatch slice
+    /// A terminal VM system credit
     /// (message-format.md "VM system messages").
     pub fn is_vm_credit(&self) -> bool {
         self.flags & FLAG_VM_CREDIT != 0
+    }
+
+    /// A message of an account to itself that executes in a later block
+    /// (message-format.md "Deferred self-messages").
+    pub fn is_deferred(&self) -> bool {
+        self.flags & FLAG_DEFERRED != 0
     }
 
     pub fn fuel_fee_shells(&self) -> u128 {
@@ -562,6 +602,8 @@ pub fn build_hashed_internal_message(
 pub struct OutboundIntentView<'a> {
     pub input_index: u32,
     pub is_deploy: bool,
+    /// The deferred outbound of its output (execution-abi.md "Deferred outbound").
+    pub is_deferred: bool,
     pub dst_account_address: AccountAddress,
     pub fuel_fee_shells: u128,
     pub extra_currencies: ExtraCurrencyCollectionView<'a>,
@@ -576,6 +618,42 @@ pub struct InternalMessageBuildContext {
     pub created_lt: u64,
     pub created_at: u32,
     pub callback_header: Option<CallbackHeader>,
+}
+
+/// Reads only the fixed header fields that bind a consumed deploy to an
+/// address. The queue owner still validates the full canonical message.
+pub fn deploy_message_targets(bytes: &[u8], external: bool, address: AccountAddress) -> bool {
+    let (kind, flag, header_len, dst) = if external {
+        (EXTERNAL_KIND, FLAG_EXTERNAL_DEPLOY, EXTERNAL_HEADER_LEN, EXTERNAL_DESTINATION_OFFSET)
+    } else {
+        (INTERNAL_KIND, FLAG_DEPLOY, INTERNAL_HEADER_LEN, INTERNAL_DESTINATION_OFFSET)
+    };
+    bytes.get(..header_len).is_some_and(|header| {
+        header[0] == kind
+            && header[1] & flag != 0
+            && header[dst..dst + 32] == address.dapp_id
+            && header[dst + 32..dst + 64] == address.account_id
+    })
+}
+
+/// Reads the destination and deploy bit from an internal message's fixed
+/// header. Full message validation belongs to the queue and replay owners.
+pub fn internal_message_destination_and_deploy(bytes: &[u8]) -> Option<(AccountAddress, bool)> {
+    let header = bytes.get(..INTERNAL_HEADER_LEN)?;
+    if header[0] != INTERNAL_KIND {
+        return None;
+    }
+    let destination = AccountAddress {
+        dapp_id: parse_array_32(header, INTERNAL_DESTINATION_OFFSET).ok()?,
+        account_id: parse_array_32(header, INTERNAL_DESTINATION_OFFSET + 32).ok()?,
+    };
+    Some((destination, header[1] & FLAG_DEPLOY != 0))
+}
+
+/// Reads the deferred bit from the fixed header of a validated internal
+/// message (message-format.md "Deferred self-messages").
+pub fn internal_message_is_deferred(bytes: &[u8]) -> bool {
+    matches!(bytes, [INTERNAL_KIND, flags, ..] if flags & FLAG_DEFERRED != 0)
 }
 
 pub fn parse_message_view<'bytes>(
@@ -700,26 +778,25 @@ pub fn external_signed_payload_hash(
     view: &ExternalMessageView<'_>,
     config: &AvmExecutionConfig,
 ) -> [u8; 32] {
+    // Feedback for a refused call needs the same borrowed signing ranges as
+    // external ingress. Never concatenate a rejected message into a buffer.
     let (domain, head, tail) = match view.code_deploy_signed_parts() {
-        Some((head, tail)) => (HashDomain::CodeDeploySignedPayload, head, tail),
-        None => (HashDomain::ExternalSignedPayload, view.unsigned_canonical_bytes, &[][..]),
+        Some((head, tail)) => (b"AVM_CODE_DEPLOY_SIGNED_PAYLOAD".as_slice(), head, tail),
+        None => (b"AVM_EXTERNAL_SIGNED_PAYLOAD".as_slice(), view.unsigned_canonical_bytes, &[][..]),
     };
-    let copied_bytes =
-        config.system.network_id.len().saturating_add(head.len()).saturating_add(tail.len());
-    let mut payload = Vec::with_capacity(copied_bytes);
-    payload.extend_from_slice(&config.system.network_id);
-    payload.extend_from_slice(head);
-    payload.extend_from_slice(tail);
-    let hash = hash_domain(domain, &payload);
-
-    record_boundary(FN_EXTERNAL_SIGNED_PAYLOAD_HASH, Some(view.dst_account_address), None);
-    record_counter(
-        FN_EXTERNAL_SIGNED_PAYLOAD_HASH,
-        COUNTER_COPIED_BYTES,
-        usize_to_u64(copied_bytes),
-    );
-    record_counter(FN_EXTERNAL_SIGNED_PAYLOAD_HASH, COUNTER_ALLOCATIONS, 1);
-    hash
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(domain);
+    hasher.update(&config.system.network_id);
+    hasher.update(head);
+    hasher.update(tail);
+    let bytes = domain.len() + config.system.network_id.len() + head.len() + tail.len();
+    let function = FN_EXTERNAL_SIGNED_PAYLOAD_HASH;
+    record_boundary(function, Some(view.dst_account_address), None);
+    record_counter(function, COUNTER_HASH_BYTES, usize_to_u64(bytes));
+    record_counter(function, COUNTER_HASH_OPERATIONS, 1);
+    record_counter(function, COUNTER_COPIED_BYTES, 0);
+    record_counter(function, COUNTER_ALLOCATIONS, 0);
+    *hasher.finalize().as_bytes()
 }
 
 pub fn build_internal_message(
@@ -728,7 +805,7 @@ pub fn build_internal_message(
     callback_request: Option<CallbackRequest>,
     config: &AvmExecutionConfig,
 ) -> Result<BuiltInternalMessage, MessageBuildError> {
-    match build_internal_message_inner(intent, context, callback_request, false, config) {
+    match build_internal_message_inner(intent, context, callback_request, 0, config) {
         Ok(built) => {
             let copied_bytes = intent
                 .internal_event_reads
@@ -798,50 +875,24 @@ fn parse_internal_message<'bytes>(
         account_id: parse_array_32(bytes, 80)?,
     };
     let dst_account_address = AccountAddress {
-        dapp_id: parse_array_32(bytes, 112)?,
-        account_id: parse_array_32(bytes, 144)?,
+        dapp_id: parse_array_32(bytes, INTERNAL_DESTINATION_OFFSET)?,
+        account_id: parse_array_32(bytes, INTERNAL_DESTINATION_OFFSET + 32)?,
     };
 
-    if flags & !INTERNAL_FLAG_MASK != 0 {
+    if flags & !internal_flag_mask(config) != 0 {
         return Err(MessageReadError::InvalidFlags);
     }
     let is_callback = flags & FLAG_CALLBACK != 0;
     let is_deploy = flags & FLAG_DEPLOY != 0;
     let has_callback_request = flags & FLAG_CALLBACK_REQUEST != 0;
     let has_event_reads = flags & FLAG_EVENT_READS != 0;
-    if is_callback && (is_deploy || has_callback_request) {
-        return Err(MessageReadError::InvalidCallbackHeader);
-    }
-
     if bytes[44..48].iter().any(|byte| *byte != 0) {
         return Err(MessageReadError::NonZeroReserved);
     }
-    if body_len_wire > config.limits.max_body_size {
-        return Err(MessageReadError::BodyTooLarge);
-    }
-    if extra_count > config.limits.max_extra_currencies_per_message {
-        return Err(MessageReadError::TooManyExtraCurrencies);
-    }
 
-    // message-format.md "VM system messages": `is_vm_credit` only in the
-    // exact shape; its one `extra` entry is checked below.
-    let vm_credit = flags & FLAG_VM_CREDIT != 0;
-    if vm_credit
-        && (flags != FLAG_VM_CREDIT
-            || method_id != 0
-            || fuel_fee_shells != 0
-            || body_len_wire != 0
-            || extra_count != 1)
-    {
-        return Err(MessageReadError::InvalidSystemMessage);
-    }
-    if address_has_zero_component(source_account_address) {
-        return Err(MessageReadError::ZeroAddress);
-    }
-    if address_has_zero_component(dst_account_address) {
-        return Err(MessageReadError::ZeroAddress);
-    }
-
+    // The checks below follow the precedence of modules/avm-message-codec.md:
+    // section lengths, policy caps, section structure, extra order, addresses,
+    // end of input.
     let mut cursor = INTERNAL_HEADER_LEN;
     let callback_header = if is_callback {
         let offset = cursor;
@@ -895,15 +946,6 @@ fn parse_internal_message<'bytes>(
             MessageReadError::InvalidEventReadSection,
         )?;
         let count = parse_u16(prefix, 0)?;
-        if count == 0 {
-            return Err(MessageReadError::InvalidEventReadSection);
-        }
-        if count > config.limits.max_internal_event_reads {
-            return Err(MessageReadError::InvalidEventReadSection);
-        }
-        if prefix[2..4].iter().any(|byte| *byte != 0) {
-            return Err(MessageReadError::NonZeroReserved);
-        }
         let entries_len = checked_mul_parse(usize::from(count), EVENT_READ_STRIDE)?;
         let section_len = checked_add_parse(EVENT_READ_PREFIX_LEN, entries_len)?;
         let canonical_bytes =
@@ -928,9 +970,6 @@ fn parse_internal_message<'bytes>(
     if total_len > bytes.len() {
         return Err(MessageReadError::InvalidLength);
     }
-    if total_len < bytes.len() {
-        return Err(MessageReadError::TrailingBytes);
-    }
 
     let extra_currencies = ExtraCurrencyCollectionView {
         canonical_bytes: parse_slice(bytes, extra_offset, extra_len)?,
@@ -939,6 +978,37 @@ fn parse_internal_message<'bytes>(
     };
     let body = parse_slice(bytes, body_offset, body_len)?;
 
+    if body_len_wire > config.limits.max_body_size {
+        return Err(MessageReadError::BodyTooLarge);
+    }
+    let self_destruct_credit = flags & FLAG_SELF_DESTRUCT_CREDIT != 0;
+    let currency_limit = if self_destruct_credit {
+        config.limits.max_extra_currencies_per_account
+    } else {
+        config.limits.max_extra_currencies_per_message
+    };
+    if extra_count > currency_limit {
+        return Err(MessageReadError::TooManyExtraCurrencies);
+    }
+
+    let vm_credit = flags & FLAG_VM_CREDIT != 0 || self_destruct_credit;
+    if vm_credit
+        && (method_id != 0
+            || fuel_fee_shells != 0
+            || body_len_wire != 0
+            || if self_destruct_credit {
+                flags != SELF_DESTRUCT_CREDIT_FLAGS
+                    || extra_count == 0
+                    || source_account_address == dst_account_address
+            } else {
+                flags != FLAG_VM_CREDIT || extra_count != 1
+            })
+    {
+        return Err(MessageReadError::InvalidSystemMessage);
+    }
+    if is_callback && (is_deploy || has_callback_request) {
+        return Err(MessageReadError::InvalidCallbackHeader);
+    }
     if let Some(callback) = callback_header {
         let header = callback.header;
         if is_zero_32(header.cause_msg_hash)
@@ -955,11 +1025,25 @@ fn parse_internal_message<'bytes>(
         return Err(MessageReadError::InvalidCallbackRequest);
     }
 
-    validate_event_read_order_parse(&internal_event_reads)?;
+    if has_event_reads {
+        if internal_event_reads.count == 0
+            || internal_event_reads.count > config.limits.max_internal_event_reads
+        {
+            return Err(MessageReadError::InvalidEventReadSection);
+        }
+        if internal_event_reads.canonical_bytes[2..4].iter().any(|byte| *byte != 0) {
+            return Err(MessageReadError::NonZeroReserved);
+        }
+        validate_event_read_order_parse(&internal_event_reads)?;
+    }
     let has_shell =
         validate_extra_order_parse(&extra_currencies, config.economics.shell_currency_id)?;
     if vm_credit
-        && !carries_one_positive_shell(&extra_currencies, config.economics.shell_currency_id)
+        && if self_destruct_credit {
+            !carries_only_positive_amounts(&extra_currencies)
+        } else {
+            !carries_one_positive_shell(&extra_currencies, config.economics.shell_currency_id)
+        }
     {
         return Err(MessageReadError::InvalidSystemMessage);
     }
@@ -969,6 +1053,18 @@ fn parse_internal_message<'bytes>(
         && extra_count == config.limits.max_extra_currencies_per_message
     {
         return Err(MessageReadError::TooManyExtraCurrencies);
+    }
+    if address_has_zero_component(source_account_address)
+        || address_has_zero_component(dst_account_address)
+    {
+        return Err(MessageReadError::ZeroAddress);
+    }
+    if flags & FLAG_DEFERRED != 0 && (is_callback || source_account_address != dst_account_address)
+    {
+        return Err(MessageReadError::InvalidFlags);
+    }
+    if total_len < bytes.len() {
+        return Err(MessageReadError::TrailingBytes);
     }
 
     Ok(InternalMessageView {
@@ -1006,8 +1102,8 @@ fn parse_external_message<'bytes>(
     let created_at = parse_u32(bytes, 40)?;
     let expire_at = parse_u32(bytes, 44)?;
     let dst_account_address = AccountAddress {
-        dapp_id: parse_array_32(bytes, 48)?,
-        account_id: parse_array_32(bytes, 80)?,
+        dapp_id: parse_array_32(bytes, EXTERNAL_DESTINATION_OFFSET)?,
+        account_id: parse_array_32(bytes, EXTERNAL_DESTINATION_OFFSET + 32)?,
     };
     let pubkey = parse_array_32(bytes, 112)?;
     let signature_len = parse_u16(bytes, 144)?;
@@ -1088,20 +1184,17 @@ fn parse_message_batch_inner<'bytes>(
     let mut messages = Vec::with_capacity(items.len());
     let mut hash_index = Vec::with_capacity(items.len());
     let mut total_bytes = 0usize;
+    let mut failure = None;
 
     for (item_index, item) in items.iter().enumerate() {
-        let attempted_total_bytes = total_bytes
-            .checked_add(item.bytes.len())
-            .ok_or(MessageBatchError::TotalLengthOverflow { item_index })?;
-        if attempted_total_bytes > limit {
-            return Err(MessageBatchError::BatchTooLarge {
-                item_index,
-                attempted_total_bytes,
-                limit,
-            });
-        }
-        let view = parse_message_view_inner(item.bytes, config)
-            .map_err(|error| MessageBatchError::Item { item_index, error })?;
+        let (view, attempted_total_bytes) =
+            match parse_batch_item(item_index, item.bytes, total_bytes, limit, config) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            };
         let hash = message_hash_inner(&view);
         messages.push(ParsedMessage {
             view,
@@ -1138,8 +1231,31 @@ fn parse_message_batch_inner<'bytes>(
             message_hash,
         });
     }
+    // The first failing item in input order is reported: a duplicate among the
+    // items before the failed one comes first.
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(ParsedMessageBatch { messages, total_bytes }),
+    }
+}
 
-    Ok(ParsedMessageBatch { messages, total_bytes })
+/// The structure of one batch item, then the total of the batch with it.
+fn parse_batch_item<'bytes>(
+    item_index: usize,
+    bytes: &'bytes [u8],
+    total_bytes: usize,
+    limit: usize,
+    config: &AvmExecutionConfig,
+) -> Result<(MessageView<'bytes>, usize), MessageBatchError> {
+    let view = parse_message_view_inner(bytes, config)
+        .map_err(|error| MessageBatchError::Item { item_index, error })?;
+    let attempted_total_bytes = total_bytes
+        .checked_add(bytes.len())
+        .ok_or(MessageBatchError::TotalLengthOverflow { item_index })?;
+    if attempted_total_bytes > limit {
+        return Err(MessageBatchError::BatchTooLarge { item_index, attempted_total_bytes, limit });
+    }
+    Ok((view, attempted_total_bytes))
 }
 
 fn extra_currency_at_inner(
@@ -1184,7 +1300,7 @@ fn message_hash_inner(view: &MessageView<'_>) -> MessageHash {
     }
 }
 
-/// The `extra` of a VM system message (message-format.md "VM system
+/// The `extra` of a Library credit (message-format.md "VM system
 /// messages"): exactly one entry, SHELL with a positive amount.
 fn carries_one_positive_shell(
     extra: &ExtraCurrencyCollectionView<'_>,
@@ -1210,15 +1326,69 @@ pub fn build_vm_credit_message(
     let mut extra = [0; EXTRA_CURRENCY_STRIDE];
     extra[..4].copy_from_slice(&config.economics.shell_currency_id.to_le_bytes());
     extra[4..].copy_from_slice(&shell_amount.to_le_bytes());
+    build_terminal_credit(payer, collector, &extra, created_lt, created_at, FLAG_VM_CREDIT, config)
+}
+
+/// A terminal VM credit carrying the deleted source's canonical nonzero balances.
+pub fn build_self_destruct_credit(
+    source: AccountAddress,
+    beneficiary: AccountAddress,
+    balances: &[(u32, u128)],
+    created_lt: u64,
+    created_at: u32,
+    config: &AvmExecutionConfig,
+) -> Result<BuiltInternalMessage, MessageBuildError> {
+    if internal_flag_mask(config) & FLAG_SELF_DESTRUCT_CREDIT == 0
+        || source == beneficiary
+        || balances.is_empty()
+    {
+        return Err(MessageBuildError::InvalidSystemMessage);
+    }
+    if balances.len() > usize::from(config.limits.max_extra_currencies_per_account) {
+        return Err(MessageBuildError::TooManyExtraCurrencies);
+    }
+    let mut extra = Vec::with_capacity(balances.len() * EXTRA_CURRENCY_STRIDE);
+    for &(currency_id, amount) in balances {
+        extra.extend_from_slice(&currency_id.to_le_bytes());
+        extra.extend_from_slice(&amount.to_le_bytes());
+    }
+    build_terminal_credit(
+        source,
+        beneficiary,
+        &extra,
+        created_lt,
+        created_at,
+        SELF_DESTRUCT_CREDIT_FLAGS,
+        config,
+    )
+}
+
+fn carries_only_positive_amounts(extra: &ExtraCurrencyCollectionView<'_>) -> bool {
+    (0..usize::from(extra.count))
+        .all(|index| extra_currency_at_inner(extra, index).is_some_and(|entry| entry.amount != 0))
+}
+
+fn build_terminal_credit(
+    payer: AccountAddress,
+    collector: AccountAddress,
+    extra: &[u8],
+    created_lt: u64,
+    created_at: u32,
+    vm_credit_flags: u8,
+    config: &AvmExecutionConfig,
+) -> Result<BuiltInternalMessage, MessageBuildError> {
+    let count = u16::try_from(extra.len() / EXTRA_CURRENCY_STRIDE)
+        .map_err(|_| MessageBuildError::TooManyExtraCurrencies)?;
     build_internal_message_inner(
         &OutboundIntentView {
             input_index: 0,
             is_deploy: false,
+            is_deferred: false,
             dst_account_address: collector,
             fuel_fee_shells: 0,
             extra_currencies: ExtraCurrencyCollectionView {
-                canonical_bytes: &extra,
-                count: 1,
+                canonical_bytes: extra,
+                count,
                 offset: 0,
             },
             internal_event_reads: InternalEventReadSectionView {
@@ -1236,7 +1406,7 @@ pub fn build_vm_credit_message(
             callback_header: None,
         },
         None,
-        true,
+        vm_credit_flags,
         config,
     )
 }
@@ -1245,28 +1415,30 @@ fn build_internal_message_inner(
     intent: &OutboundIntentView<'_>,
     context: &InternalMessageBuildContext,
     callback_request: Option<CallbackRequest>,
-    vm_credit: bool,
+    vm_credit_flags: u8,
     config: &AvmExecutionConfig,
 ) -> Result<BuiltInternalMessage, MessageBuildError> {
-    // message-format.md "VM system messages": `build_vm_credit_message` writes
-    // the exact shape, so only its SHELL amount can break it.
-    if vm_credit
-        && !carries_one_positive_shell(&intent.extra_currencies, config.economics.shell_currency_id)
-    {
-        return Err(MessageBuildError::InvalidSystemMessage);
-    }
+    // The checks follow the build precedence of modules/avm-message-codec.md:
+    // source, intent shape, callback sections, caps, order, total length.
     if address_has_zero_component(context.source_account_address) {
         return Err(MessageBuildError::ZeroSourceAddress);
+    }
+    let self_destruct_credit = vm_credit_flags == SELF_DESTRUCT_CREDIT_FLAGS;
+    if vm_credit_flags != 0
+        && if self_destruct_credit {
+            !carries_only_positive_amounts(&intent.extra_currencies)
+        } else {
+            !carries_one_positive_shell(
+                &intent.extra_currencies,
+                config.economics.shell_currency_id,
+            )
+        }
+    {
+        return Err(MessageBuildError::InvalidSystemMessage);
     }
     if address_has_zero_component(intent.dst_account_address) {
         return Err(MessageBuildError::ZeroDestinationAddress);
     }
-    let max_body_size = usize::try_from(config.limits.max_body_size)
-        .map_err(|_| MessageBuildError::LengthOverflow)?;
-    if intent.body.len() > max_body_size {
-        return Err(MessageBuildError::BodyTooLarge);
-    }
-
     let extra_count = usize::from(intent.extra_currencies.count);
     let expected_extra_len = extra_count
         .checked_mul(EXTRA_CURRENCY_STRIDE)
@@ -1274,17 +1446,7 @@ fn build_internal_message_inner(
     if expected_extra_len != intent.extra_currencies.canonical_bytes.len() {
         return Err(MessageBuildError::InvalidOutboundIntent);
     }
-    if intent.extra_currencies.count > config.limits.max_extra_currencies_per_message {
-        return Err(MessageBuildError::TooManyExtraCurrencies);
-    }
-    let has_shell =
-        validate_extra_order_build(&intent.extra_currencies, config.economics.shell_currency_id)?;
-
     let event_section_len = validate_event_section_invariant(&intent.internal_event_reads)?;
-    if intent.internal_event_reads.count > config.limits.max_internal_event_reads {
-        return Err(MessageBuildError::TooManyInternalEventReads);
-    }
-    validate_event_read_order_build(&intent.internal_event_reads)?;
 
     if let Some(header) = context.callback_header {
         if intent.is_deploy || callback_request.is_some() {
@@ -1303,12 +1465,40 @@ fn build_internal_message_inner(
     if callback_request.is_some_and(|request| request.handler_method_id == 0) {
         return Err(MessageBuildError::InvalidCallbackRequest);
     }
+
+    let max_body_size = usize::try_from(config.limits.max_body_size)
+        .map_err(|_| MessageBuildError::LengthOverflow)?;
+    if intent.body.len() > max_body_size {
+        return Err(MessageBuildError::BodyTooLarge);
+    }
+    let currency_limit = if self_destruct_credit {
+        config.limits.max_extra_currencies_per_account
+    } else {
+        config.limits.max_extra_currencies_per_message
+    };
+    if intent.extra_currencies.count > currency_limit {
+        return Err(MessageBuildError::TooManyExtraCurrencies);
+    }
+    if intent.internal_event_reads.count > config.limits.max_internal_event_reads {
+        return Err(MessageBuildError::TooManyInternalEventReads);
+    }
+    validate_event_read_order_build(&intent.internal_event_reads)?;
+    let has_shell =
+        validate_extra_order_build(&intent.extra_currencies, config.economics.shell_currency_id)?;
     if callback_request.is_some()
         && intent.fuel_fee_shells != 0
         && !has_shell
         && intent.extra_currencies.count == config.limits.max_extra_currencies_per_message
     {
         return Err(MessageBuildError::TooManyExtraCurrencies);
+    }
+
+    if intent.is_deferred
+        && (!deferred_self_messages_allowed(config)
+            || context.callback_header.is_some()
+            || intent.dst_account_address != context.source_account_address)
+    {
+        return Err(MessageBuildError::InvalidFlags);
     }
 
     let body_len =
@@ -1337,8 +1527,9 @@ fn build_internal_message_inner(
     if intent.internal_event_reads.count != 0 {
         flags |= FLAG_EVENT_READS;
     }
-    if vm_credit {
-        flags |= FLAG_VM_CREDIT;
+    flags |= vm_credit_flags;
+    if intent.is_deferred {
+        flags |= FLAG_DEFERRED;
     }
 
     let mut bytes = Vec::with_capacity(total_len);

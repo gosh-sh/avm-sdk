@@ -261,10 +261,10 @@ impl Drop for Node {
 }
 
 impl<const COMPACT: bool> RetainedMap<COMPACT> {
-    const ROOT_FUNCTION: &'static str =
-        if COMPACT { "avm-canonical.account_map_root" } else { "avm-canonical.multi_map_root" };
     const APPLY_FUNCTION: &'static str =
         if COMPACT { "avm-canonical.account_map_apply" } else { "avm-canonical.multi_map_apply" };
+    const ROOT_FUNCTION: &'static str =
+        if COMPACT { "avm-canonical.account_map_root" } else { "avm-canonical.multi_map_root" };
 
     pub fn new(entries: &[MultiMapEntry<'_>], key_len: u16) -> Result<Self, CanonicalError> {
         record_boundary(Self::ROOT_FUNCTION);
@@ -579,12 +579,15 @@ impl<'f, F> UpdateSlice<'f, F> {
     fn len(&self) -> usize {
         self.end - self.start
     }
+
     fn is_empty(&self) -> bool {
         self.start == self.end
     }
+
     fn slice(self, start: usize, end: usize) -> Self {
         Self { get: self.get, start: self.start + start, end: self.start + end }
     }
+
     fn at<'a>(&self, index: usize) -> MultiMapUpdate<'a>
     where
         F: Fn(usize) -> MultiMapUpdate<'a>,
@@ -991,7 +994,8 @@ mod tests {
 
     #[test]
     fn indexed_validation_reads_each_descriptor_once_and_preserves_error_precedence() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         let cases = [
             ([&[1, 0][..], &[1, 0][..], &[2, 0][..]], CanonicalError::DuplicateKey),
             ([&[2, 0][..], &[1, 0][..], &[1, 0][..]], CanonicalError::UnsortedKeys),
@@ -1124,7 +1128,8 @@ mod tests {
 
     #[test]
     fn retained_reclamation_respects_a_budget_smaller_than_the_pool() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         struct Active<'a>(&'a AtomicUsize);
         impl Drop for Active<'_> {
             fn drop(&mut self) {

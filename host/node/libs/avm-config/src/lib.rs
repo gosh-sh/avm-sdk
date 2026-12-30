@@ -8,6 +8,56 @@ pub const AVM_CORE_WASM_V1: u32 = 1;
 pub const AVM_CORE_WASM_V2: u32 = 2;
 pub const DIAG_TARGET: &str = "avm.config";
 
+/// Base units of one SHELL. Every SHELL amount of the config, of a message, of
+/// an account and of a charge is an integer number of base units.
+pub const SHELL_BASE_UNITS: u64 = 1_000_000_000;
+
+/// The amount of `whole` SHELL in base units; it has room for every `whole`.
+pub const fn whole_shells(whole: u64) -> u128 {
+    whole as u128 * SHELL_BASE_UNITS as u128
+}
+
+/// `CALLBACK_FUEL_FEE`, one SHELL, in the configs of the rules 1.0 and 1.1. They
+/// hold every fee as the bare number of base units; their blocks and their
+/// `config_hash` keep these fees. The rules 1.2 hold whole SHELL.
+pub const BARE_CALLBACK_FUEL_FEE: u128 = 1;
+
+impl AvmEconomicsConfig {
+    /// Sets every fee that `avm-config.md` gives as a number of SHELL, with
+    /// `unit` as one SHELL: `BARE_CALLBACK_FUEL_FEE` or `whole_shells(1)`.
+    pub fn set_fee_unit(&mut self, unit: u128) {
+        self.callback_fuel_fee_shells = unit;
+        self.max_batch_min_fuel_fee_shells = 1_000 * unit;
+        self.cross_dapp_message_fee_shells = unit;
+        self.code_library_publication_fee_shells = 1_000 * unit;
+        self.ui_name_reservation_fee_shells = 10 * unit;
+        self.account_init_fee_shells = 10 * unit;
+    }
+}
+
+impl AvmExecutionConfig {
+    /// What the reserve of a callback with a handler is worth under this config;
+    /// `None` for an amount that these rules do not take. `CALLBACK_FUEL_FEE`
+    /// buys the same FUEL under all rules. So a callback queued before the change
+    /// to whole SHELL keeps its FUEL with the fee of the later rules. The earlier
+    /// rules know no fee but their own.
+    pub fn callback_reserve(&self, reserve: u128) -> Option<u128> {
+        let fee = self.economics.callback_fuel_fee_shells;
+        let queued = fee == whole_shells(1) && reserve == BARE_CALLBACK_FUEL_FEE;
+        (reserve == fee || queued).then_some(fee)
+    }
+
+    /// The base units of one SHELL in the fees and the FUEL price of this config:
+    /// `fuel_per_shell` FUEL cost this amount.
+    pub fn fee_unit(&self) -> u128 {
+        if self.economics.callback_fuel_fee_shells == whole_shells(1) {
+            whole_shells(1)
+        } else {
+            BARE_CALLBACK_FUEL_FEE
+        }
+    }
+}
+
 // The 605-byte historical stream plus the `u16` system minter count; each
 // designation adds `SYSTEM_MINTER_LEN` bytes (system-mint-revision.md).
 const CANONICAL_CONFIG_LEN: usize = 607;
@@ -40,14 +90,32 @@ const CANONICAL_ENCODE_CONFIG_FUNCTION: &str = "avm-config.canonical_encode_conf
 const CONFIG_HASH_FUNCTION: &str = "avm-config.config_hash";
 const SNAPSHOT_FUNCTION: &str = "avm-config.snapshot";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq)]
 #[cfg_attr(feature = "process-backend-experiment", derive(serde::Serialize, serde::Deserialize))]
 pub struct AvmExecutionConfig {
+    /// Runtime selection for historical blocks. Excluded from the canonical
+    /// profile and its hash. The enclosing block supplies the protocol version.
+    #[cfg_attr(feature = "process-backend-experiment", serde(skip))]
+    pub legacy_balance_rules: bool,
     pub limits: AvmLimits,
     pub wasm: AvmWasmConfig,
     pub code_admission: AvmCodeAdmissionConfig,
     pub economics: AvmEconomicsConfig,
     pub system: AvmSystemConfig,
+}
+
+/// Compares the canonical profiles. The rules of a block are no part of them: the
+/// state of a network keeps its profile while its blocks change their rules.
+impl PartialEq for AvmExecutionConfig {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { legacy_balance_rules: _, limits, wasm, code_admission, economics, system } =
+            self;
+        *limits == other.limits
+            && *wasm == other.wasm
+            && *code_admission == other.code_admission
+            && *economics == other.economics
+            && *system == other.system
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,20 +402,22 @@ pub fn validate_config(config: &AvmExecutionConfig) -> Result<(), ConfigValidati
         config.economics.shell_currency_id == 2,
         ConfigValidationError::InvalidFixedValue("shell_currency_id")
     );
+    // The callback fee is one SHELL: every other fee is in the same unit.
+    let fee_unit = config.economics.callback_fuel_fee_shells;
     require!(
-        config.economics.callback_fuel_fee_shells == 1,
+        [BARE_CALLBACK_FUEL_FEE, whole_shells(1)].contains(&fee_unit),
         ConfigValidationError::InvalidFixedValue("callback_fuel_fee_shells")
     );
     require!(
-        config.economics.cross_dapp_message_fee_shells == 1,
+        config.economics.cross_dapp_message_fee_shells == fee_unit,
         ConfigValidationError::InvalidFixedValue("cross_dapp_message_fee_shells")
     );
     require!(
-        config.economics.code_library_publication_fee_shells == 1_000,
+        config.economics.code_library_publication_fee_shells == 1_000 * fee_unit,
         ConfigValidationError::InvalidFixedValue("code_library_publication_fee_shells")
     );
     require!(
-        config.economics.ui_name_reservation_fee_shells == 10,
+        config.economics.ui_name_reservation_fee_shells == 10 * fee_unit,
         ConfigValidationError::InvalidFixedValue("ui_name_reservation_fee_shells")
     );
     require!(
@@ -372,7 +442,7 @@ pub fn validate_config(config: &AvmExecutionConfig) -> Result<(), ConfigValidati
         ConfigValidationError::ZeroLimit("max_account_chunks_per_account")
     );
     require!(
-        config.economics.account_init_fee_shells == 10,
+        config.economics.account_init_fee_shells == 10 * fee_unit,
         ConfigValidationError::InvalidFixedValue("account_init_fee_shells")
     );
     require!(
@@ -679,9 +749,11 @@ pub fn snapshot(
 
 /// Returns the network execution config: the base profile with the working
 /// message and bucket compute FUEL defaults of `fuel-model-revision.md`.
+/// The fees are those of the rules 1.0 and 1.1 (`AvmEconomicsConfig::set_fee_unit`).
 /// `wasmtime_profile_hash` binds the exact Wasmtime profile the caller loads.
 pub fn network_execution_config(wasmtime_profile_hash: [u8; 32]) -> AvmExecutionConfig {
     AvmExecutionConfig {
+        legacy_balance_rules: false,
         limits: AvmLimits {
             max_input_bytes: 1_048_576,
             max_body_size: 65_536,
@@ -796,14 +868,19 @@ pub fn network_execution_config(wasmtime_profile_hash: [u8; 32]) -> AvmExecution
 
 /// Canonical fixtures shared by this crate's executable contract tests.
 pub mod fixtures {
-    use super::{
-        AvmCodeAdmissionConfig, AvmEconomicsConfig, AvmExecutionConfig, AvmLimits, AvmSystemConfig,
-        AvmWasmConfig, EventSchemaProfile, AVM_CORE_WASM_V2,
-    };
+    use super::AvmCodeAdmissionConfig;
+    use super::AvmEconomicsConfig;
+    use super::AvmExecutionConfig;
+    use super::AvmLimits;
+    use super::AvmSystemConfig;
+    use super::AvmWasmConfig;
+    use super::EventSchemaProfile;
+    use super::AVM_CORE_WASM_V2;
 
     /// Returns the fully explicit base AVM execution profile.
     pub fn valid_core_profile_minimal() -> AvmExecutionConfig {
         AvmExecutionConfig {
+            legacy_balance_rules: false,
             limits: AvmLimits {
                 max_input_bytes: 1_048_576,
                 max_body_size: 65_536,

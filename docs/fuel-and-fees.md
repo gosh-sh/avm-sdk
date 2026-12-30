@@ -19,6 +19,22 @@ FUEL is not a token and is never stored in an account. On a chargeable route,
 the runtime converts a reserved amount of ordinary SHELL into a deterministic
 FUEL budget using the active public `fuel_per_shell` configuration value.
 
+## Fee units
+
+Amounts on the wire are integers in base units. One SHELL is 1,000,000,000
+base units. The fee scale depends on the rules of the block:
+
+| Rules | `fee_unit` in base units | Reserve for 1,000,000 FUEL | Account creation | One code publication unit |
+|---|---:|---:|---:|---:|
+| 1.0 and 1.1, including the local stand | 1 | 1 | 10 | 1,000 |
+| 1.2 | 1,000,000,000 | 1,000,000,000 | 10,000,000,000 | 1,000,000,000,000 |
+
+At the bundled rate, one fee unit buys 1,000,000 FUEL. The callback and
+cross-DApp fees are one fee unit each. UI name reservation costs ten units.
+Under 1.2 these fixed prices are in whole SHELL. A reserve can be fractional:
+`100000000` base units buy 100,000 FUEL before the cap. Storage still
+uses its own base-unit price. Transferred amounts keep their face value.
+
 ## Message Fields
 
 An AVM message can carry ordinary SHELL in two independent ways:
@@ -62,6 +78,16 @@ Local-free applies only to delivery and receiver compute for that message. It
 does not waive storage rent, code publication fees, account initialization
 fees, name fees, or other protocol operations that have their own prices.
 
+## Traps That Cost The Whole Budget
+
+A failed call pays for the FUEL it used. That holds for an error that the
+contract returns, a Rust panic (an integer overflow or a division by zero that
+Rust checks), stack exhaustion and out of FUEL. A few traps of the WASM code
+itself lose the count: an access outside the linear memory or a table, and an
+unchecked division by zero, integer overflow or conversion of a float. Such a
+call is charged with its whole FUEL budget. Safe Rust compiled by
+`avm-contract-build` does not produce them in ordinary code.
+
 ## Reserves And DApp Splits
 
 A contract may set a non-zero `fuel_fee_shells` reserve on a same-DApp outbound
@@ -102,7 +128,7 @@ apply to both paid and local-free execution.
 - `memory.grow` adds a charge for each requested 64-KiB page, including a
   failed growth request. The instruction price is charged separately.
 - Unlisted variable charges are zero. The complete fixed and variable
-  schedules are recorded together with `fuel_semantics_revision=4` in the
+  schedules are recorded together with `fuel_semantics_revision=6` in the
   profile.
 
 Volume charges use the requested length, not the amount of new data or the
@@ -125,7 +151,7 @@ For chargeable `MessageIsolated` execution, the runtime derives:
 
 ```text
 fuel_budget = min(
-    fuel_fee_shells * fuel_per_shell,
+    floor(fuel_fee_shells * fuel_per_shell / fee_unit),
     max_message_execution_fuel,
 )
 ```
@@ -137,7 +163,7 @@ back to ordinary SHELL with one ceiling division:
 
 ```text
 memory_fee_units = pages_at_end * memory_page_price
-required_shells = ceil((fuel_used + memory_fee_units) / fuel_per_shell)
+required_shells = ceil((fuel_used + memory_fee_units) * fee_unit / fuel_per_shell)
 charged_shells = min(fuel_fee_shells, required_shells)
 unused_shells = fuel_fee_shells - charged_shells
 ```
@@ -157,9 +183,10 @@ fixed fees independently.
 
 ### Callback Budget
 
-A callback handler runs on the fixed callback fee: 1 SHELL, which is 1,000,000
-FUEL at the bundled `fuel_per_shell`. The requester cannot raise it. The same
-1 SHELL also pays for the handler's memory pages at the end of the call.
+A callback handler runs on one fee unit. It buys 1,000,000 FUEL at the
+bundled rate and covers ending memory too. A callback queued under the
+earlier rules keeps its budget after the switch to 1.2. The requester
+cannot raise it.
 The callback input is an ordinary `MessageInput`, so it carries the whole state
 of the account that receives the callback. The SDK entry does not zero-fill
 or copy that input, so its cost does not grow with the state size: a handler
@@ -193,7 +220,7 @@ or the message and batch caps, and it does not depend on the contract's
 Before a paid call starts, the reserve must cover the module's initial memory:
 
 ```text
-ceil(initial_pages * memory_page_price / fuel_per_shell) <= fuel_fee_shells
+ceil(initial_pages * memory_page_price * fee_unit / fuel_per_shell) <= fuel_fee_shells
 ```
 
 Otherwise the call fails with status 56 (`VM_INSUFFICIENT_BALANCE`) before
@@ -212,7 +239,7 @@ fallback.
 
 Size every paid reserve for the complete call:
 `fuel_used + pages_at_end * memory_page_price` must not exceed
-`fuel_fee_shells * fuel_per_shell`. Memory that a call never touches still
+`floor(fuel_fee_shells * fuel_per_shell / fee_unit)`. Memory that a call never touches still
 costs its pages, so keep initial memory and growth as small as the contract
 tests allow; `--check-memory` reports peak linear-memory capacity.
 
@@ -235,17 +262,17 @@ WASM module and its declared function count:
 ```text
 units    = ceil(code_len / 40960)
 estimate = 159904 * units + 136 * (function_count - min(function_count, 256 * units))
-fee      = 1000 * ceil(estimate / 159904)
+fee_in_base_units = 1000 * fee_unit * ceil(estimate / 159904)
 ```
 
 `code_len` is the byte length of the module and `function_count` the number of
 entries in its function section, which the deploy declares in its body. Every
-started 40 KiB unit pays 1000 SHELL and includes 256 functions, so a contract
-with at most 256 functions per started unit pays 1000 SHELL per unit: 2000 SHELL
+started 40 KiB unit pays 1000 fee units and includes 256 functions, so a contract
+with at most 256 functions per started unit pays 1000 SHELL on 1.2 per unit: 2000 SHELL
 for a 41441-byte contract, 26000 SHELL for 1 MiB and 52000 SHELL for 2 MiB.
 A deploy that publishes a new selection with its module bytes pays this fee for
 them; a new selection over code that is already committed carries no module
-bytes and pays one unit, 1000 SHELL; a deploy that reuses a published selection
+bytes and pays one unit, 1000 SHELL on 1.2; a deploy that reuses a published selection
 pays no publication fee. Fund the deploy address for this fee, the account
 initialization fee and the deploy's FUEL reserve before deploying.
 

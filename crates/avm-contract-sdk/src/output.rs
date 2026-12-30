@@ -413,7 +413,7 @@ pub(crate) fn write_batch_output(
 }
 
 // Size only validated lengths/counts; never serialize or scan payload bytes twice.
-fn checked_len(parts: &[usize]) -> Result<usize, EncodeError> {
+pub(crate) fn checked_len(parts: &[usize]) -> Result<usize, EncodeError> {
     parts
         .iter()
         .try_fold(0usize, |total, part| total.checked_add(*part).ok_or(EncodeError::LengthOverflow))
@@ -449,7 +449,7 @@ fn event_intents_len(intents: &[EventIntent]) -> Result<usize, EncodeError> {
 }
 
 #[cfg(feature = "event-rings")]
-fn event_reads_len(entries: &[EventReadEntry]) -> Result<usize, EncodeError> {
+pub(crate) fn event_reads_len(entries: &[EventReadEntry]) -> Result<usize, EncodeError> {
     if entries.is_empty() {
         return Ok(0);
     }
@@ -458,7 +458,7 @@ fn event_reads_len(entries: &[EventReadEntry]) -> Result<usize, EncodeError> {
         .try_fold(4, |total, entry| checked_len(&[total, 8, repeated_len(entry.reads.len(), 72)?]))
 }
 
-fn message_output_len(output: &MessageOutput) -> Result<usize, EncodeError> {
+pub(crate) fn message_output_len(output: &MessageOutput) -> Result<usize, EncodeError> {
     checked_len(&[
         9,
         output.state_update.as_ref().map(state_update_len).transpose()?.unwrap_or(0),
@@ -474,7 +474,7 @@ fn message_output_len(output: &MessageOutput) -> Result<usize, EncodeError> {
     ])
 }
 
-fn batch_output_len(output: &BatchOutput) -> Result<usize, EncodeError> {
+pub(crate) fn batch_output_len(output: &BatchOutput) -> Result<usize, EncodeError> {
     checked_len(&[
         4,
         state_update_len(&output.state_update)?,
@@ -487,7 +487,7 @@ fn batch_output_len(output: &BatchOutput) -> Result<usize, EncodeError> {
     ])
 }
 
-fn validate_message_shape(
+pub(crate) fn validate_message_shape(
     output: &MessageOutput,
     required_mode: Option<StateOutputMode>,
 ) -> Result<(), EncodeError> {
@@ -533,7 +533,7 @@ fn validate_message_shape(
     Ok(())
 }
 
-fn validate_batch_shape(
+pub(crate) fn validate_batch_shape(
     output: &BatchOutput,
     required_mode: Option<StateOutputMode>,
 ) -> Result<(), EncodeError> {

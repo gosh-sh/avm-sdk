@@ -162,7 +162,11 @@ def parse_profile(data):
                     "precompile_table": "1:blake3:32:2048:8;2:sha256:32:2048:4;3:ed25519_verify_strict:1:300000:12",
                     "instance_pre_abi_revision": "2",
                 })
-            require(fields.get("fuel_semantics_revision") == ("5" if crypto else "4"),
+            revision = fields.get("fuel_semantics_revision")
+            if crypto and revision == "6":
+                # The stack limit counts the frames of the guest only.
+                literals["max_wasm_stack"] = "config.wasm.stack_limit_bytes+measured_host_frame_bytes"
+            require(revision in (("5", "6") if crypto else ("4",)),
                     "unsupported priced profile fuel semantics")
             parse_costs(fields["operator_cost"].split(";", 1)[1],
                         PRICED_OPERATORS, ZERO_COST_OPERATORS)

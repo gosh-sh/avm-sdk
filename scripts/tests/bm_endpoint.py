@@ -71,7 +71,10 @@ class Network:
                 if not (self.headers.get("User-Agent") or "").startswith("avm-sdk/"):
                     self.reply(403, {"error": "forbidden"})
                     return
-                if url.path == "/v2/avm/bm_token":
+                if url.path == "/v2/readiness":
+                    # Each of several Block Managers must say that its blocks are fresh.
+                    self.reply(200, "ready = true, diff = 300, now = 1")
+                elif url.path == "/v2/avm/bm_token":
                     # The Block Manager response of both the current and the next shellnet node.
                     self.reply(200, {"bm_auth_token": TOKEN, "bm_id": "5a" * 32,
                                      "valid_from": 1, "valid_until": 4_000_000_000})
@@ -93,6 +96,12 @@ class Network:
                     return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 network.requests.append(("POST", self.path, body))
+                if network.refuse == "lost":
+                    self.close_connection = True
+                    return
+                if network.refuse == "unnamed":
+                    self.reply(200, {})
+                    return
                 if network.refuse:
                     self.reply(429, {"result": None, "error": {"code": "QUEUE_OVERFLOW", "message": "full",
                                                                "data": {"producers": [network.refuse]}}})
@@ -102,12 +111,12 @@ class Network:
                     self.reply(400, {"result": None, "error": {"code": "WRONG_PRODUCER", "message": "resend",
                                                                "data": {"producers": [producer]}}})
                     return
-                self.reply(200, {"result": {"message_hash": network.message_hash}})
+                self.reply(200, {"result": {"message_hash": network.message_hash, "status": "queued"}})
 
         return Handler
 
 
-def deploy(sdk, stand, key, salt, active_before=False, redirect=False, refuse=False, scheme="http"):
+def deploy(sdk, stand, key, salt, active_before=False, redirect=False, refuse=False, scheme="http", transport=None):
     artifacts = sdk / "examples/wallet/target/avm"
     created = int(time.time())
     command = ["network-deploy", "--wasmtime-profile", str(sdk / "profiles/wasmtime-release-profile.v1"),
@@ -123,17 +132,20 @@ def deploy(sdk, stand, key, salt, active_before=False, redirect=False, refuse=Fa
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"127.0.0.1:{server.server_port}"
     network.redirect = address if redirect else None
-    network.refuse = "10.0.0.3:8600" if refuse else None
+    network.refuse = "10.0.0.3:8600" if refuse else transport
     try:
-        process = subprocess.run([stand, command[0], "--endpoint", f"{scheme}://{address}",
-                                  "--bm-endpoint", f"http://{address}", *command[1:]],
+        manager = f"http://{address}"
+        if redirect:
+            manager = f"http://127.0.0.1:9,{manager}"
+        endpoint = "127.0.0.1:9" if transport == "offline" else address
+        process = subprocess.run([stand, command[0], "--endpoint", f"{scheme}://{endpoint}",
+                                  "--bm-endpoint", manager, *command[1:]],
                                  capture_output=True, text=True, timeout=120)
     finally:
         server.shutdown()
-    if scheme != "http":
+    if scheme != "http" or transport in ("lost", "offline"):
         return process.returncode, process.stderr, network.requests
     assert process.stdout, process.stderr
-    # The output names the node addresses, never the local proxy of the SDK.
     assert "/to/" not in process.stdout, process.stdout
     return process.returncode, json.loads(process.stdout), network.requests, address
 
@@ -160,6 +172,7 @@ def main():
         assert methods[:2] == [("GET", "/v2/avm/bm_token"), ("GET", "/v2/account")], methods
         posts = [body for method, _, body in requests if method == "POST"]
         assert len(posts) == 1 and posts[0][0]["bm_auth_token"] == TOKEN, posts
+        assert ("GET", "/v2/avm/ticket") in methods, methods
         assert methods[-1] == ("GET", "/v2/account"), methods
         status, value, requests, _ = deploy(sdk, stand, key, "0c", active_before=True)
         assert status == 2 and value["confirmation"]["status"] == "already_active", value
@@ -175,12 +188,23 @@ def main():
         status, value, _, _ = deploy(sdk, stand, key, "0f", refuse=True)
         assert status == 2 and value["outcome"]["status"] == "refused", value
         assert value["outcome"]["error"]["data"]["producers"] == ["10.0.0.3:8600"], value
+        status, value, requests, _ = deploy(sdk, stand, key, "10", transport="unnamed")
+        assert status == 3 and value["outcome"]["status"] == "unknown", value
+        assert sum(method == "POST" for method, _, _ in requests) == 1
+        status, stderr, requests = deploy(sdk, stand, key, "11", transport="lost")
+        assert status == 2 and "The outcome of the message is not known" in stderr
+        assert sum(method == "POST" for method, _, _ in requests) == 1
+        status, stderr, requests = deploy(sdk, stand, key, "12", transport="offline")
+        assert status == 2 and "Connection refused" in stderr and "not known" not in stderr
+        assert all(method == "GET" for method, _, _ in requests), requests
         # An https:// endpoint is opened over TLS: a plain HTTP server fails the
-        # handshake, and nothing is posted.
+        # handshake, and nothing is posted. The Block Manager is read before.
         status, stderr, requests = deploy(sdk, stand, key, "0e", scheme="https")
+        assert [path for _, path, _ in requests] == ["/v2/avm/bm_token", "/v2/account", "/v2/avm/ticket"], (requests, stderr)
         assert status == 2 and "POST https://" in stderr, stderr
         assert not any(method == "POST" for method, _, _ in requests), requests
-    result = {"passed": True, "cases": ["confirmed-deploy", "already-active", "producer-redirect", "refusal", "https-endpoint"]}
+    result = {"passed": True, "cases": ["confirmed-deploy", "already-active", "producer-redirect", "refusal", "https-endpoint",
+                                        "bm-failover", "ticket-request", "unknown", "lost-post", "offline"]}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))

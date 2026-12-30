@@ -1,7 +1,10 @@
 //! Experimental typed attachment to the existing retained address split/join.
 //! Implementations are immutable owner-built nodes, never unverified wire data.
-use super::{common_depth, nibble_at, CanonicalError};
 use std::sync::Arc;
+
+use super::common_depth;
+use super::nibble_at;
+use super::CanonicalError;
 
 /// Fixed 64-byte address nodes. Children are sorted unique nibbles at
 /// `branch_depth`; a leaf has depth 128. Constructors seal the owner's summary.

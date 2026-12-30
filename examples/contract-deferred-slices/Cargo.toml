@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "avm-contract-deferred-slices"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+avm-contract-sdk = { path = "../../crates/avm-contract-sdk", features = ["deferred-self"] }
+
+[profile.release]
+overflow-checks = true

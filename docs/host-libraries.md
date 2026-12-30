@@ -38,6 +38,14 @@ and signed by the caller, for example as `avm-local-stand network-call` builds
 it. A Block Manager attribution token from `bm_token` travels with the message
 when given. These functions speak plain HTTP over a direct TCP connection.
 
+The address is one node or [several nodes](network.md#several-nodes),
+separated by commas. `network_endpoints("shellnet")` returns two such lists:
+the nodes of the network for sends and its Block Managers for reads. They are
+`https://` addresses, so use them with a connector, as below. An origin without
+a port, as in these lists, is port 443. A submission to this whole list of nodes
+without a token gets one from the Block Managers of the network, over the same
+connector, when a node requires it.
+
 `submit_external_through` and `message_status_through` take a connector
 instead, for an application that reaches the node over its own byte stream,
 for example a relay with its own TLS. They behave as
@@ -49,10 +57,59 @@ directions through `Connection::set_io_timeout`.
 Every function returns the outcome as JSON with `message_hash`, `status`,
 `error`, `http_status` and `url`; a submission also reports `posts` and
 `polls`. `status` is the node's ingress status (`queued`, `consumed`, ...),
-`refused` when the node refused the message, `failed` for an error after it was
-queued, and `not_final` when it is still queued after its expiry. An `Err`
-means a transport error: the outcome of the message is then unknown. See
-[statuses and errors](statuses-and-errors.md).
+`refused` when the node refused the message, `failed` for an error that the
+node named after it was queued, `not_final` when it is still queued after its
+expiry, and `unknown` when no node named an outcome. A submission keeps asking
+after a `404`, another HTTP error or a lost connection of a status read, until
+10 seconds after `expire_at`; `message_status` asks once.
+
+`unknown` comes with an `advice` text. The message can have executed, so do
+not treat it as a failure:
+
+```rust
+let outcome = avm_network_client::submit_external(node, None, None, &message, hash, expire_at)?;
+match outcome["status"].as_str() {
+    Some("consumed") => {}
+    // Compare the destination account before you build another message.
+    Some("unknown") => return Err(format!("check the account: {}", outcome["advice"])),
+    _ => return Err(format!("not executed or not final: {outcome}")),
+}
+```
+
+An `Err` of a submission that starts with `POST` is a transport error of the
+message itself. When the connection was open, the node can have taken the
+message: the text then says that the outcome is not known, and the same rules
+hold. See [when the status is `unknown`](statuses-and-errors.md#when-the-status-is-unknown).
+With several nodes this case is not an `Err`: the next node gets the message,
+and an outcome that stays open is `unknown`.
+
+## Read from several Block Managers
+
+`bm_request` sends one read to the first Block Manager of a list that answers
+it, and returns the answer with the address of that Block Manager:
+
+```rust
+let (_, managers) = avm_network_client::network_endpoints("shellnet")?;
+let query = br#"{"query":"{ blockchain { avm_events(first: 50) { pageInfo { endCursor hasNextPage } gaps { after_chain_order before_chain_order } edges { cursor } } } }"}"#;
+let (answer, manager) =
+    avm_network_client::bm_request(Some(&mut connect), managers, "POST", "/graphql", Some(query))?;
+```
+
+- Each Block Manager of a network, and each of several, must first answer `GET /v2/readiness` with
+  `200`. It answers `503` when its last block is too old; when none is ready, the
+  error names each one with its answer. Readiness alone does not
+  count: the next one is also asked when the read itself gets no answer, `429`
+  or `5xx`. Any other status is an answer.
+- Each call asks a Block Manager at most once and remembers nothing. The next
+  call begins at the first address again, so a Block Manager that is down costs
+  one failed attempt in each call.
+- The cursor of an event is its `chain_order`, which is the same at every Block
+  Manager. Go on with it wherever the next answer comes from. An empty page can
+  mean that this Block Manager is behind: ask again with the same cursor.
+- Do not move the cursor over an entry of `gaps`. Read that range
+  (`after_chain_order`, `before_chain_order`) from another Block Manager, or
+  again later. Read the last part once more to catch an event that was written
+  late, and drop what you have by `chain_order`.
 
 ## Verify a block and its events
 
@@ -75,7 +132,19 @@ hash of its Wasmtime profile (`avm_canonical::hash_domain` with
 the hash of the config it was produced under and parses only under that exact
 config. The Wasmtime profile is that of the network's node version, so a node
 update with a new profile needs the new profile file. This SDK's profile is
-[`profiles/wasmtime-release-profile.v1`](../profiles/wasmtime-release-profile.v1).
+[`profiles/wasmtime-release-profile.v1`](../profiles/wasmtime-release-profile.v1),
+the profile for AVM 1.2. For historical blocks use the profile of the node
+that produced them. Before taking the snapshot, set the network's DNS ids
+when it has a DNS root. Choose the block's rules on the config returned by
+`network_execution_config`:
+
+| Rules | `config.legacy_balance_rules` | Fee settings |
+|---|---|---|
+| 1.0 | `true` | Keep the default fees. |
+| 1.1 | `false` | Keep the default fees. |
+| 1.2 | `false` | Call `config.economics.set_fee_unit(avm_config::whole_shells(1))`. |
+
+The fees enter the config hash. The balance flag does not.
 
 The crates do not check block signatures; check the block's attestation with
 your BLS library against the network's Block Keeper set.

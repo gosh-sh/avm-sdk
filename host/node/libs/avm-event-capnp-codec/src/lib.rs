@@ -178,6 +178,8 @@ struct DecodedEventMetadata {
     event_class: u64,
 }
 
+/// Why an event log is wrong. A caller reads an error as a verdict on the block,
+/// so refused memory is not one: a reservation that fails ends the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventCapnpError {
     CapnpNonCanonical,
@@ -234,25 +236,46 @@ pub fn build_event_log(
     schema: &EventSchemaProfile,
     config: &AvmExecutionConfig,
 ) -> Result<Vec<u8>, EventCapnpError> {
+    build_event_log_shared(events, schema, config, None)
+}
+
+fn build_event_log_shared(
+    events: &[CapnpEventBytes],
+    schema: &EventSchemaProfile,
+    config: &AvmExecutionConfig,
+    share: Option<&ShareChecks<'_>>,
+) -> Result<Vec<u8>, EventCapnpError> {
     record_boundary(BUILD_LOG_FUNCTION, None, None);
-    let result = build_event_log_inner(events, schema, config);
+    let result = build_event_log_inner(events, schema, config, share);
     if let Err(error) = result {
         record_error(BUILD_LOG_FUNCTION, error);
     }
     result
 }
 
+/// Runs the check of events, each by its index, on the workers of the caller.
+pub type ShareChecks<'a> = dyn Fn(&(dyn Fn(usize) + Sync)) + 'a;
+
 pub fn build_verified_event_log(
     events: &[CapnpEventBytes],
     schema: &EventSchemaProfile,
     config: &AvmExecutionConfig,
 ) -> Result<VerifiedEventLog, EventCapnpError> {
+    build_verified_event_log_shared(events, schema, config, None)
+}
+
+/// [`build_verified_event_log`] whose caller shares the checks among its
+/// workers. Each event is checked once, an event that `share` leaves out is
+/// checked here, and the first error in log order is returned.
+pub fn build_verified_event_log_shared(
+    events: &[CapnpEventBytes],
+    schema: &EventSchemaProfile,
+    config: &AvmExecutionConfig,
+    share: Option<&ShareChecks<'_>>,
+) -> Result<VerifiedEventLog, EventCapnpError> {
     record_boundary(BUILD_VERIFIED_LOG_FUNCTION, None, None);
-    let result = build_event_log(events, schema, config).map(|bytes| VerifiedEventLog {
-        bytes,
-        schema: schema.clone(),
-        config: config.clone(),
-    });
+    let result = build_event_log_shared(events, schema, config, share)
+        .map(|bytes| VerifiedEventLog { bytes, schema: schema.clone(), config: config.clone() });
     if let Err(error) = result {
         record_error(BUILD_VERIFIED_LOG_FUNCTION, error);
     }
@@ -269,8 +292,7 @@ pub fn parse_event_log<'a>(
     let result = (|| {
         require_schema(schema)?;
         let count = event_log_count(bytes, config)?;
-        let mut events = Vec::new();
-        events.try_reserve_exact(count).map_err(|_| EventCapnpError::EventTooLarge)?;
+        let mut events = Vec::with_capacity(count);
         visit_event_log(bytes, count, config, |event| events.push(event))?;
         Ok(events)
     })();
@@ -320,6 +342,35 @@ pub fn decode_capnp_event(
         record_error(DECODE_EVENT_FUNCTION, error);
     }
     result
+}
+
+/// The envelope fields a filter reads before it decides to decode an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventOrigin {
+    pub src: AccountAddress,
+    pub kind: EventKind,
+    pub event_class: u64,
+}
+
+/// Reads the origin of one standalone event without verifying the event and
+/// without materializing its fields. For an event that [`decode_capnp_event`]
+/// accepts it returns the `src`, the `kind` and the `event_class` of the
+/// decoded event. It is no verification: `None` means only that the origin
+/// cannot be read, and the caller decides with [`decode_capnp_event`].
+pub fn peek_capnp_event_origin(bytes: &[u8], config: &AvmExecutionConfig) -> Option<EventOrigin> {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(8) {
+        return None;
+    }
+    let options = reader_options(config).ok()?;
+    let segments = [bytes];
+    let reader = Reader::new(SegmentArray::new(&segments), options);
+    let event = reader.get_root::<event_log_capnp::avm_event::Reader<'_>>().ok()?;
+    let metadata = event_metadata(event).ok()?;
+    Some(EventOrigin {
+        src: metadata.source,
+        kind: metadata.kind,
+        event_class: metadata.event_class,
+    })
 }
 
 pub fn encode_ring_record(
@@ -510,6 +561,7 @@ fn build_event_log_inner(
     events: &[CapnpEventBytes],
     schema: &EventSchemaProfile,
     config: &AvmExecutionConfig,
+    share: Option<&ShareChecks<'_>>,
 ) -> Result<Vec<u8>, EventCapnpError> {
     require_schema(schema)?;
     // The log has no byte or event cap of its own: the block is bounded by
@@ -520,12 +572,22 @@ fn build_event_log_inner(
     })?;
 
     // Preserve verification/error precedence before allocating the aggregate.
-    for event in events {
+    let verify = |event: &CapnpEventBytes| {
         verify_capnp_event(event, schema, config)?;
         if event.len() >= CAPNP_MAX_SEGMENT_WORDS as usize {
             return Err(EventCapnpError::EventTooLarge);
         }
-        require_list_limit(event.len(), config)?;
+        require_list_limit(event.len(), config)
+    };
+    if let Some(share) = share {
+        let verdicts: Vec<OnceLock<_>> = events.iter().map(|_| OnceLock::new()).collect();
+        let check = |index: usize| *verdicts[index].get_or_init(|| verify(&events[index]));
+        share(&|index| {
+            let _ = check(index);
+        });
+        (0..events.len()).try_for_each(check)?;
+    } else {
+        events.iter().try_for_each(verify)?;
     }
     let directory_bytes = events.len().checked_mul(8).ok_or(EventCapnpError::EventTooLarge)?;
     let payload_start = directory_bytes
@@ -536,8 +598,7 @@ fn build_event_log_inner(
     validate_event_log_size(output_bytes, events.len(), config)?;
     bounded_segment_words(output_bytes / 8)?;
 
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(output_bytes).map_err(|_| EventCapnpError::EventTooLarge)?;
+    let mut bytes = Vec::with_capacity(output_bytes);
     bytes.extend_from_slice(&(1u64 << 48).to_le_bytes());
     bytes.extend_from_slice(&(1 | (6u64 << 32) | (usize_to_u64(events.len()) << 35)).to_le_bytes());
     bytes.resize(payload_start, 0);
@@ -667,6 +728,12 @@ fn verify_capnp_event_inner<'a>(
         .get_root::<event_log_capnp::avm_event::Reader<'_>>()
         .map_err(map_capnp_error)?;
     validate_decoded_event(event, config)?;
+    Ok((VerifiedEventCapnp { bytes, event_count: 1 }, event_metadata(event)?))
+}
+
+fn event_metadata(
+    event: event_log_capnp::avm_event::Reader<'_>,
+) -> Result<DecodedEventMetadata, EventCapnpError> {
     let source = AccountAddress {
         dapp_id: event
             .get_src_dapp()
@@ -683,11 +750,7 @@ fn verify_capnp_event_inner<'a>(
         event_log_capnp::EventKind::External => EventKind::ExternalEvent,
         event_log_capnp::EventKind::Internal => EventKind::InternalEvent,
     };
-
-    Ok((
-        VerifiedEventCapnp { bytes, event_count: 1 },
-        DecodedEventMetadata { source, kind, event_class: event.get_event_class() },
-    ))
+    Ok(DecodedEventMetadata { source, kind, event_class: event.get_event_class() })
 }
 
 fn validate_event_input(
@@ -1370,6 +1433,13 @@ fn validate_known_capnp_shape(bytes: &[u8]) -> Result<(), EventCapnpError> {
     }
     if root.data_words >= 3 && word_at(bytes, root.target + 2)? & !u64::from(u16::MAX) != 0 {
         return Err(EventCapnpError::CapnpNonCanonical);
+    }
+    // `topics` is a `List(Data)`. The reader takes a list of structs that begin with a
+    // pointer as well, so the element size is checked here; 6 stands for pointers.
+    if let Some((_, topics_word)) = struct_pointer_slot(bytes, root, 4)? {
+        if topics_word != 0 && (topics_word & 3 != 1 || (topics_word >> 32) & 7 != 6) {
+            return Err(EventCapnpError::CapnpNonCanonical);
+        }
     }
     let Some((fields_pointer, fields_word)) = struct_pointer_slot(bytes, root, 5)? else {
         return Ok(());

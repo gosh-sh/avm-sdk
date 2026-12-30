@@ -23,6 +23,21 @@ struct State {
     classes: OrdSet<([u8; 64], u64)>,
 }
 
+impl EventRingState {
+    /// The same rings under the config of the next protocol version. The root
+    /// does not depend on the config.
+    #[must_use]
+    pub fn with_config(&self, config: &ConfigSnapshot) -> Self {
+        Self(Arc::new(State {
+            config: Arc::new(config.clone()),
+            tree: self.0.tree.clone(),
+            records: self.0.records.clone(),
+            usage: self.0.usage.clone(),
+            classes: self.0.classes.clone(),
+        }))
+    }
+}
+
 impl fmt::Debug for EventRingState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EventRingState").field("root", &root(self)).finish_non_exhaustive()
@@ -428,6 +443,21 @@ impl EventRingState {
         boundary("avm-event-ring.checkpoint_records", || {
             self.require_config(config)?;
             Ok(self.0.records.values().map(|stored| &stored.write))
+        })
+    }
+
+    /// Discloses the nodes on the paths of `keys` in the exact retained version.
+    /// Used by the cold snapshot export, one group of rings at a time.
+    pub fn checkpoint_proof(&self, keys: &[[u8; 32]]) -> Result<MultiMapProof, EventRingError> {
+        boundary("avm-event-ring.checkpoint_proof", || {
+            let keys = keys.iter().map(|key| key.as_slice()).collect::<Vec<_>>();
+            self.0
+                .tree
+                .proof(&keys, |key| {
+                    let key: &[u8; 32] = key.try_into().ok()?;
+                    self.0.records.get(key).map(|stored| stored.write.record.as_slice())
+                })
+                .map_err(|_| EventRingError::RootUpdateFailed)
         })
     }
 

@@ -18,6 +18,7 @@ def priced_profile():
         "variable_operator_costs": VARIABLE_COSTS,
         "fuel_semantics_revision": "fuel_semantics_revision=4",
         "instance_pre_abi_revision": "instance_pre_abi_revision=1",
+        "max_wasm_stack": "max_wasm_stack=config.wasm.stack_limit_bytes",
     }
     return ("\n".join(replacements.get(line.split("=", 1)[0], line)
                       for line in PROFILE.read_text().splitlines()

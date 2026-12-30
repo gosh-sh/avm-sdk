@@ -32,6 +32,7 @@ use avm_event_binary_codec::InternalEventReadResultView;
 use avm_event_binary_codec::OwnedEventField;
 use avm_event_binary_codec::OwnedEventValue;
 use avm_event_capnp_codec::build_capnp_event;
+use avm_event_capnp_codec::decode_capnp_event;
 use avm_event_capnp_codec::decode_ring_events;
 use avm_event_capnp_codec::encode_ring_record;
 use avm_event_capnp_codec::CapnpEventBytes;
@@ -455,12 +456,28 @@ fn apply_internal_event_delta_inner(
     schema: &EventSchemaProfile,
     config: &AvmExecutionConfig,
 ) -> Result<EventRingUpdatePlan, EventRingError> {
+    use rayon::prelude::*;
+
+    let parallel = rayon::current_thread_index().is_some() && rayon::current_num_threads() > 1;
+    let validate = |event: &MaterializedInternalEvent| {
+        #[cfg(test)]
+        tests::observe(0);
+        validate_materialized_event(event, schema, config)
+    };
     let mut seen_execution_events = BTreeSet::new();
-    for event in events {
-        let identity = validate_materialized_event(event, schema, config)?;
-        if !seen_execution_events.insert(identity) {
-            return Err(EventRingError::MalformedRingRecord);
+    let unique = |identity: Result<([u8; 32], u32), EventRingError>| {
+        if seen_execution_events.insert(identity?) {
+            Ok(())
+        } else {
+            Err(EventRingError::MalformedRingRecord)
         }
+    };
+    // Report the first invalid or duplicate identity in canonical output order.
+    if parallel && events.len() > 1 {
+        let checked = events.par_iter().map(validate).collect::<Vec<_>>();
+        checked.into_iter().try_for_each(unique)?;
+    } else {
+        events.iter().map(validate).try_for_each(unique)?;
     }
 
     let mut grouped: BTreeMap<[u8; 32], (InternalEventRingKey, Vec<&[u8]>)> = BTreeMap::new();
@@ -473,14 +490,18 @@ fn apply_internal_event_delta_inner(
         entry.1.push(&event.event_bytes);
     }
 
-    let mut updates = Vec::with_capacity(grouped.len());
-    let mut root_verified_keys = BTreeSet::new();
-    for (_, (key, new_events)) in grouped {
+    // Each group already holds one ring in FIFO order. Only the canonical
+    // merge depends on the order of the ring hashes.
+    let encode = |(key, new_events): (InternalEventRingKey, Vec<&[u8]>)| {
+        #[cfg(test)]
+        tests::observe(1);
+        // The old ring is framed, not decoded: its evicted events leave the
+        // ring unread, and `encode_ring_record` verifies every retained one,
+        // bound to the key through the identity of the new events after it.
         let old_event_slices = match snapshot.record(key)? {
-            Some(record) => decode_bound_record(key, record, schema, config)?.1,
+            Some(record) => ring_event_slices(record)?,
             None => Vec::new(),
         };
-        root_verified_keys.insert(key);
 
         let depth = usize::from(config.limits.max_internal_event_ring_depth);
         let total = old_event_slices
@@ -496,13 +517,25 @@ fn apply_internal_event_delta_inner(
             .collect::<Vec<CapnpEventBytes>>();
         let record = encode_ring_record(&retained, schema, config)
             .map_err(|_| EventRingError::MalformedRingRecord)?;
-        updates.push(RingRecordWrite { key, record });
-    }
-
+        Ok(RingRecordWrite { key, record })
+    };
+    let updates = if parallel && grouped.len() > 1 {
+        grouped
+            .into_values()
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(encode)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect::<Result<Vec<_>, EventRingError>>()?
+    } else {
+        grouped.into_values().map(encode).collect::<Result<Vec<_>, EventRingError>>()?
+    };
+    let root_verified_keys = updates.iter().map(|update| update.key).collect();
     snapshot.prepare(updates, &root_verified_keys, config)
 }
 
-trait RingView {
+trait RingView: Sync {
     fn record(&self, key: InternalEventRingKey)
         -> Result<Option<&RingRecordBytes>, EventRingError>;
     fn prepare(
@@ -581,32 +614,35 @@ fn commit_event_ring_inner(plan: &EventRingUpdatePlan) -> Result<[u8; 32], Event
     Ok(plan.root_after)
 }
 
+/// Checks one materialized event and returns its execution identity
+/// `(tx_hash, seq)`: the bounds of a one-event ring record, one canonical
+/// verification of its bytes (`decode_capnp_event`, the same checks that
+/// `encode_ring_record` applies to every retained event) and its binding to
+/// the ring key: an internal event of `key.src` and `key.event_class`.
 fn validate_materialized_event(
     event: &MaterializedInternalEvent,
     schema: &EventSchemaProfile,
     config: &AvmExecutionConfig,
 ) -> Result<([u8; 32], u32), EventRingError> {
-    let event_len =
-        u32::try_from(event.event_bytes.len()).map_err(|_| EventRingError::MalformedRingRecord)?;
     let record_len = RING_HEADER_LEN
         .checked_add(RING_EVENT_LEN_SIZE)
         .and_then(|len| len.checked_add(event.event_bytes.len()))
         .ok_or(EventRingError::MalformedRingRecord)?;
-    if u64::try_from(record_len).map_err(|_| EventRingError::MalformedRingRecord)?
-        > config.limits.max_internal_event_ring_bytes_per_account
+    if u32::try_from(event.event_bytes.len()).is_err()
+        || u64::try_from(record_len).map_err(|_| EventRingError::MalformedRingRecord)?
+            > config.limits.max_internal_event_ring_bytes_per_account
     {
         return Err(EventRingError::MalformedRingRecord);
     }
-
-    let mut record = Vec::with_capacity(record_len);
-    record.extend_from_slice(RING_MAGIC);
-    record.push(1);
-    record.extend_from_slice(&[0; 3]);
-    record.extend_from_slice(&event_len.to_le_bytes());
-    record.extend_from_slice(&event.event_bytes);
-    let (decoded, _) = decode_bound_record(event.key, &record, schema, config)?;
-    let decoded = decoded.first().ok_or(EventRingError::MalformedRingRecord)?;
-    Ok((decoded.tx_hash, decoded.seq))
+    let decoded = decode_capnp_event(&event.event_bytes, schema, config)
+        .map_err(|_| EventRingError::MalformedRingRecord)?;
+    if decoded.kind != EventKind::InternalEvent
+        || decoded.src != event.key.src
+        || decoded.event.event_class != event.key.event_class
+    {
+        return Err(EventRingError::MalformedRingRecord);
+    }
+    Ok((decoded.event.tx_hash, decoded.event.seq))
 }
 
 fn decode_bound_record<'a>(
@@ -990,10 +1026,114 @@ const fn error_code(error: EventRingError) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering as AtomicOrder;
+    use std::time::Duration;
+    use std::time::Instant;
+
     use avm_canonical::compact_multi_map_root;
     use avm_canonical::MultiMapEntry;
+    use avm_config::ConfigSnapshot;
 
     use super::*;
+
+    thread_local! {
+        static PROBE: RefCell<Option<Arc<Probe>>> = const { RefCell::new(None) };
+    }
+
+    #[derive(Default)]
+    struct Probe {
+        seen: [AtomicUsize; 2],
+        arrived: [AtomicUsize; 2],
+    }
+
+    pub(super) fn observe(stage: usize) {
+        PROBE.with_borrow(|slot| {
+            let Some(probe) = slot else { return };
+            let worker = rayon::current_thread_index().unwrap();
+            let mask = 1 << worker;
+            if probe.seen[stage].fetch_or(mask, AtomicOrder::SeqCst) & mask != 0 {
+                return;
+            }
+            probe.arrived[stage].fetch_add(1, AtomicOrder::SeqCst);
+            let stop = Instant::now() + Duration::from_secs(2);
+            while probe.arrived[stage].load(AtomicOrder::SeqCst) < 4 && Instant::now() < stop {
+                std::thread::yield_now();
+            }
+        });
+    }
+
+    #[test]
+    fn independent_events_and_rings_use_all_configured_workers() {
+        let c = config();
+        let parent = new_event_ring_state(&c).unwrap();
+        let events =
+            (0..256_u32).map(|seq| event(key((seq % 32) as u8), seq, &c)).collect::<Vec<_>>();
+        let single = apply_event_ring_state(&events, &parent, &c).unwrap();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let probe = Arc::new(Probe::default());
+        pool.broadcast(|_| PROBE.set(Some(Arc::clone(&probe))));
+        let parallel = pool.install(|| apply_event_ring_state(&events, &parent, &c)).unwrap();
+        pool.broadcast(|_| PROBE.set(None));
+        assert_eq!(single.root_after, parallel.root_after);
+        assert_eq!(single.updates, parallel.updates);
+        let counts = probe.arrived.each_ref().map(|n| n.load(AtomicOrder::SeqCst));
+        assert_eq!(counts, [4, 4], "workers validating events and building ring records");
+        let mut bad = events;
+        bad[3] = bad[0].clone();
+        bad[5].event_bytes.clear();
+        let sequential = apply_event_ring_state(&bad, &parent, &c).err().unwrap();
+        let parallel = pool.install(|| apply_event_ring_state(&bad, &parent, &c)).err().unwrap();
+        assert_eq!(sequential, parallel);
+    }
+
+    fn config() -> ConfigSnapshot {
+        let config = avm_config::fixtures::valid_core_profile_minimal();
+        let schema = avm_config::fixtures::active_event_schema_profile();
+        avm_config::snapshot(config, schema.clone(), schema.schema_hash).unwrap()
+    }
+
+    fn key(id: u8) -> InternalEventRingKey {
+        InternalEventRingKey {
+            src: AccountAddress { dapp_id: [id; 32], account_id: [id.wrapping_add(1); 32] },
+            event_class: 7,
+        }
+    }
+
+    fn event(key: InternalEventRingKey, seq: u32, c: &ConfigSnapshot) -> MaterializedInternalEvent {
+        let payload = seq.to_le_bytes();
+        event_with_payload(key, seq, &payload, c)
+    }
+
+    fn event_with_payload(
+        key: InternalEventRingKey,
+        seq: u32,
+        payload: &[u8],
+        c: &ConfigSnapshot,
+    ) -> MaterializedInternalEvent {
+        let fields = [EventFieldView { name: "payload", value: EventValueView::Data(payload) }];
+        let intent = EventIntentView {
+            input_index: 0,
+            event_name: "contract.ring",
+            event_class: key.event_class,
+            kind: EventKind::InternalEvent,
+            topics: vec![b"topic"],
+            parsed_fields: fields.to_vec(),
+        };
+        let envelope = EventEnvelope {
+            src: key.src,
+            tx_hash: [seq as u8; 32],
+            lt: u64::from(seq),
+            time: seq,
+            seq,
+            kind: EventKind::InternalEvent,
+        };
+        MaterializedInternalEvent {
+            key,
+            event_bytes: build_capnp_event(envelope, &intent, &c.event_schema_profile, &c.config)
+                .unwrap(),
+        }
+    }
 
     #[test]
     fn compact_path_is_retained_but_wrong_hash_is_rejected() {

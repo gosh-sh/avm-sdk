@@ -21,7 +21,7 @@ SPEC.loader.exec_module(build_release)
 import release  # noqa: E402  the verifier that build-release.py itself uses
 
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-ENGINE = REGISTRY + "#wasmtime@48.0.8"
+ENGINE = REGISTRY + "#wasmtime@48.0.12"
 INDEX = "registry/src/index.crates.io-1949cf8c6b5b557f"
 SOURCE, SDK = "1" * 40, "2" * 40
 TAG = f"avm-dev-{SOURCE[:12]}-sdk-{SDK[:12]}"
@@ -73,11 +73,11 @@ def private_build(base, layout):
     write(source / "Cargo.lock", LOCK)
     reviewed = write(roots["sdk"] / "licenses/upstream/wasmtime-0123456789abcdef/LICENSE",
                      LICENSES["cranelift-assembler-x64-meta"])
-    wasmtime = cargo / INDEX / "wasmtime-48.0.8"
+    wasmtime = cargo / INDEX / "wasmtime-48.0.12"
     crates = [("avm-contract-build", "0.1.0", source / "node/libs/avm-contract-build", source / "LICENSE.md"),
               ("avm-test-harness", "0.1.0", source / "node/libs/avm-test-harness", source / "LICENSE.md"),
               ("avm-types", "0.1.0", source / "node/libs/avm-types", source / "LICENSE.md"),
-              ("wasmtime", "48.0.8", wasmtime, write(wasmtime / "LICENSE", LICENSES["wasmtime"])),
+              ("wasmtime", "48.0.12", wasmtime, write(wasmtime / "LICENSE", LICENSES["wasmtime"])),
               ("cranelift-assembler-x64-meta", "0.135.8", cargo / INDEX / "cranelift-assembler-x64-meta-0.135.8", reviewed)]
     executables = {"avm-contract-build": "avm-contract-build", "avm-test-harness": "avm-local-stand"}
     profile_record = {"opt_level": "3", "debuginfo": 0, "debug_assertions": False, "overflow_checks": False, "test": False}
@@ -230,7 +230,7 @@ class PublishedProvenance(unittest.TestCase):
                          sorted(row["reason"] for row in records(private[fixture.build / "cargo-artifacts.jsonl"])))
         engine = release.engine_library_artifact(published, ENGINE)
         self.assertEqual(engine["features"], engine_features())
-        self.assertEqual(engine["manifest_path"], f"/avm/cargo/{INDEX}/wasmtime-48.0.8/Cargo.toml")
+        self.assertEqual(engine["manifest_path"], f"/avm/cargo/{INDEX}/wasmtime-48.0.12/Cargo.toml")
         for name in release.BINARIES:
             self.assertEqual(receipt["engine_builds"][name]["features"], engine_features())
             row = next(row for row in published if row.get("executable") and row["target"]["name"] == name)
@@ -310,7 +310,7 @@ class PublishedProvenance(unittest.TestCase):
             with self.subTest(binary=label):
                 fixture = private_build(self.base / label, "a")
                 cargo = fixture.roots["cargo"] if refused else PUBLIC_ROOTS["cargo"]
-                data = f"panicked at {cargo}/{INDEX}/wasmtime-48.0.8/src/runtime.rs\n".encode()
+                data = f"panicked at {cargo}/{INDEX}/wasmtime-48.0.12/src/runtime.rs\n".encode()
                 write(fixture.build / "bin/avm-local-stand", data)
                 write(fixture.roots["target"] / "release/avm-local-stand", data)
                 receipt = json.loads((fixture.build / "build.json").read_bytes())

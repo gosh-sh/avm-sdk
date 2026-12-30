@@ -10,11 +10,15 @@ sdk_home="${AVM_SDK_HOME:-${HOME}/.local/share/avm-sdk}"
 build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
-node="${AVM_SHELLNET_NODE:-https://shellnet-1.testbk.ackinacki.org}"
-# Optional: a Block Manager for BM attribution and the deploy confirmation of
-# network-deploy. Without it the messages go to the node unattributed. Leave it
-# unset on shellnet for now: messages with a BM token are currently queued but
-# not executed there, a known issue under investigation.
+# The SDK lists the nodes of shellnet. AVM_SHELLNET_NODE names a node instead.
+network=(--network shellnet)
+if [[ -n "${AVM_SHELLNET_NODE:-}" ]]; then
+  network=(--endpoint "$AVM_SHELLNET_NODE")
+fi
+# Optional: a Block Manager for BM attribution. Without it the messages go to
+# the node unattributed. Leave it unset on shellnet for now: messages with a BM
+# token are currently queued but not executed there, a known issue under
+# investigation.
 bm="${AVM_SHELLNET_BM:-}"
 reader="${AVM_SHELLNET_READER:-https://shellnet.ackinacki.org}"
 # The work directory keeps the key files and every command's JSON output; a
@@ -78,7 +82,7 @@ mint() {
   args="$(python3 -I -c 'import json, sys
 print(json.dumps({"destination": sys.argv[1], "amount": int(sys.argv[2]),
                   "fuel_fee_shells": 1, "method_id": int(sys.argv[3])}))' "$1" "$2" "$receive_method_id")"
-  "$stand" network-call --endpoint "$node" "${bm_option[@]}" --wasmtime-profile "$profile" \
+  "$stand" network-call "${network[@]}" "${bm_option[@]}" --wasmtime-profile "$profile" \
     --key "${work}/owner.key" --address "$minter" --acab "${example_dir}/shellnet-shell-minter.acab" \
     --method shellnet.mint --args-json "$args" --fuel-fee-shells 100000 >"$3"
   consumed "$3"
@@ -87,7 +91,7 @@ print(json.dumps({"destination": sys.argv[1], "amount": int(sys.argv[2]),
 "$build" build --manifest-path "${example_dir}/Cargo.toml" >/dev/null
 
 # 1. Quote the wallet address; the wallet's owner key is the public key of owner.key.
-deploy=(network-deploy --endpoint "$node" --wasmtime-profile "$profile" --key "${work}/owner.key"
+deploy=(network-deploy "${network[@]}" --wasmtime-profile "$profile" --key "${work}/owner.key"
   --wasm "${artifacts}/contract.wasm" --acab "${artifacts}/contract.acab"
   --descriptor "${artifacts}/contract.descriptor" --salt-hex 01 --init-json null
   --fuel-fee-shells 100000)
@@ -117,9 +121,9 @@ else
   publish=(--committed)
   wait_seconds=120
 fi
-# With a Block Manager the deploy reads the account until it is active with
-# the wallet code and exits with status 2 otherwise; without one this script
-# reads the account itself.
+# With --network or a Block Manager the deploy reads the account until it is
+# active with the wallet code and exits with status 2 otherwise; with only
+# AVM_SHELLNET_NODE this script reads the account itself.
 "$stand" "${deploy[@]}" "${publish[@]}" "${bm_option[@]}" >"${work}/deploy.json" ||
   fail "deploy not confirmed: $(jq -c '.confirmation // .outcome' "${work}/deploy.json")"
 consumed "${work}/deploy.json"
@@ -152,7 +156,7 @@ args = (bytes.fromhex(dapp_id + account_id) + int(sys.argv[2]).to_bytes(8, "litt
         + (0).to_bytes(16, "little") + bytes([1, 1]) + (2).to_bytes(4, "little")
         + (100).to_bytes(16, "little"))
 print("\"0x" + args.hex() + "\"")' "$wallet" "$receive_method_id")"
-"$stand" network-call --endpoint "$node" "${bm_option[@]}" --wasmtime-profile "$profile" \
+"$stand" network-call "${network[@]}" "${bm_option[@]}" --wasmtime-profile "$profile" \
   --key "${work}/owner.key" --address "$wallet" --acab "${artifacts}/contract.acab" \
   --method wallet.send --args-json "$send_args" --fuel-fee-shells 100000 >"${work}/send.json"
 consumed "${work}/send.json"

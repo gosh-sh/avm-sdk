@@ -6,6 +6,7 @@
 extern crate self as avm_block;
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
@@ -32,6 +33,12 @@ use avm_types::ThreadId;
 
 #[cfg(test)]
 mod chunk_framing_tests;
+#[cfg(test)]
+mod creation_authorization_tests;
+#[cfg(test)]
+mod economics_section_tests;
+#[cfg(test)]
+mod error_order_tests;
 mod snapshot_cut;
 mod verified_outbounds;
 #[allow(dead_code)]
@@ -78,7 +85,21 @@ const CONSUMED_MESSAGE_RANGE_LEN: usize = 68;
 const CONSUMED_MESSAGE_RECORD_LEN: usize = 12;
 const SAME_BLOCK_MESSAGE_RECORD_LEN: usize = 120;
 const ECONOMICS_RECORD_LEN: usize = 120;
+const SYSTEM_MINT_REASON: u16 = 14;
+const CONTRACT_BURN_REASON: u16 = 16;
+const ACCOUNT_LIMIT_BURN_REASON: u16 = 17;
 const BM_PAID_INGRESS_RECORD_LEN: usize = 40;
+
+#[cfg(test)]
+mod test_decode_counts {
+    std::thread_local! {
+        pub(crate) static ECONOMICS_RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(crate) static MINT_CANDIDATES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(crate) static DAPP_GROUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(crate) static HEADER_COMMITMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(crate) static LOCAL_DESTINATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+}
 
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -417,15 +438,13 @@ impl ExternalIngressSubsection {
         }
         // Exact-size buffers: collecting through `Result` would grow them by
         // doubling.
-        let mut bm_tokens = Vec::new();
-        bm_tokens.try_reserve_exact(token_count).map_err(|_| error)?;
+        let mut bm_tokens = Vec::with_capacity(token_count);
         for chunk in
             bytes[EXTERNAL_INGRESS_HEADER_LEN..tokens_end].as_chunks::<BM_AUTH_TOKEN_LEN>().0.iter()
         {
             bm_tokens.push(*chunk);
         }
-        let mut attributions = Vec::new();
-        attributions.try_reserve_exact(attribution_count).map_err(|_| error)?;
+        let mut attributions = Vec::with_capacity(attribution_count);
         for chunk in bytes[tokens_end..end].as_chunks::<4>().0.iter() {
             attributions.push(read_u32(chunk, 0, error)?);
         }
@@ -591,6 +610,13 @@ enum OffsetIndependentSectionSource {
     LegacyMessageSections,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountCreationAuthorization {
+    DurableDeploy { queue_seq: u64 },
+    LocalDeploy,
+    InitExecuted,
+}
+
 struct ParsedApplySegment<'a> {
     wire_block: wire::WireBlockPart<'a>,
     account_updates: Vec<AccountUpdate>,
@@ -598,12 +624,16 @@ struct ParsedApplySegment<'a> {
     account_image_proofs:
         std::sync::OnceLock<Vec<Option<avm_account_codec::VerifiedAccountImage<'a>>>>,
     message_queue_delta: MessageQueueDelta<'a>,
+    message_queue_shape_limits: wire::MessageQueueShapeLimits,
+    bm_token_ids: Vec<[u8; 32]>,
+    creation_authorizations: HashMap<[u8; 64], AccountCreationAuthorization>,
     event_log_capnp: &'a [u8],
     event_records: Vec<&'a [u8]>,
     internal_event_ring_updates: Vec<wire::InternalEventRingUpdateView<'a>>,
     code_registry_delta: Option<CodeRegistryDelta<'a>>,
     produced_bundle_directory: Option<wire::ProducedBundleDirectoryView<'a>>,
     economics_delta: EconomicsDelta,
+    system_mint_indices: Vec<usize>,
     bm_paid_ingress_delta: Vec<BmPaidIngressDelta>,
 }
 
@@ -664,6 +694,20 @@ impl<'a> AvmApplySegment<'a> {
         }
     }
 
+    /// Looks up a consumed deploy or an `InitExecuted` record in the parsed
+    /// block. Candidate staging decides whether the parent account needs one.
+    pub fn account_creation_authorization(
+        &self,
+        address: AccountAddress,
+    ) -> Option<AccountCreationAuthorization> {
+        match &self.source {
+            ApplySegmentSource::Parsed(segment) => {
+                segment.creation_authorizations.get(&account_address_bytes(address)).copied()
+            }
+            ApplySegmentSource::Producer(_) => None,
+        }
+    }
+
     pub fn economics_delta(&self) -> &EconomicsDelta {
         match &self.source {
             ApplySegmentSource::Producer(segment) => segment.economics_delta,
@@ -675,6 +719,14 @@ impl<'a> AvmApplySegment<'a> {
         match &self.source {
             ApplySegmentSource::Producer(segment) => segment.bm_paid_ingress_delta,
             ApplySegmentSource::Parsed(segment) => &segment.bm_paid_ingress_delta,
+        }
+    }
+
+    /// The BM ids in the parsed queue's canonical token-table order.
+    pub fn received_bm_token_ids(&self) -> Option<&[[u8; 32]]> {
+        match &self.source {
+            ApplySegmentSource::Parsed(segment) => Some(&segment.bm_token_ids),
+            ApplySegmentSource::Producer(_) => None,
         }
     }
 
@@ -786,6 +838,9 @@ impl fmt::Debug for AccountBodyDeltaHandoff {
     }
 }
 
+/// Why the bytes or the contents of a block part are wrong. Every caller reads
+/// an error as a verdict on the block, so refused memory is not one: a
+/// reservation that fails ends the node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AvmBlockError {
     InvalidHeader,
@@ -942,7 +997,7 @@ fn build_apply_segment_inner<'a>(
     };
     let internal_event_ring =
         wire::encode_internal_event_ring_delta(internal_event_ring_delta, 0, config)?;
-    let economics = encode_economics_delta(economics_delta)?;
+    let economics = encode_economics_delta(economics_delta, config.legacy_balance_rules)?;
     let bm_paid_ingress = wire::encode_bm_paid_ingress_delta(bm_paid_ingress_delta)?;
     // The event log has no byte cap of its own; the block part bounds it
     // (avm-block.md "Event Sections").
@@ -1108,14 +1163,7 @@ fn build_avm_block_part_inner_with_section_source(
         )
         .map_err(|_| AvmBlockError::InvalidEventLog)?;
         if segment.verified_event_log.is_none() {
-            for event in &records {
-                avm_event_capnp_codec::verify_capnp_event(
-                    event,
-                    &config.event_schema_profile,
-                    &config.config,
-                )
-                .map_err(|_| AvmBlockError::InvalidEventLog)?;
-            }
+            wire::verify_event_records(&records, config)?;
         }
         records
     };
@@ -1145,7 +1193,10 @@ fn build_avm_block_part_inner_with_section_source(
                     segment.account_body_deltas,
                     &config.config,
                 )?,
-                economics: encode_economics_delta(segment.economics_delta)?,
+                economics: encode_economics_delta(
+                    segment.economics_delta,
+                    config.config.legacy_balance_rules,
+                )?,
                 bm_paid_ingress: wire::encode_bm_paid_ingress_delta(segment.bm_paid_ingress_delta)?,
             };
             &reencoded_sections
@@ -1195,10 +1246,7 @@ fn build_avm_block_part_inner_with_section_source(
     let mut section_offset = BLOCK_HEADER_LEN
         .checked_add(directory_len)
         .ok_or(AvmBlockError::InvalidSectionDirectory)?;
-    let mut sections = Vec::new();
-    sections
-        .try_reserve_exact(section_count)
-        .map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
+    let mut sections = Vec::with_capacity(section_count);
 
     let retained_projection_ns = phase_clock.map_or(0, |clock| clock.elapsed().as_nanos());
     let phase_clock = diagnostic.then(std::time::Instant::now);
@@ -1504,25 +1552,6 @@ fn parse_avm_block_part_inner<'a>(
     config: &ConfigSnapshot,
 ) -> Result<VerifiedAvmBlockPart<'a>, AvmBlockError> {
     let wire_block = wire::parse_wire_block(bytes, config)?;
-    let dapp_ids = match block_section(
-        bytes,
-        &wire_block.section_directory,
-        SectionKind::AccountDappGroups,
-    )? {
-        Some((entry, section)) => parse_dapp_ids(section, entry.item_count)?,
-        None => Vec::new(),
-    };
-    let (mut message_queue_delta, consumed_group_indices) = match block_section(
-        bytes,
-        &wire_block.section_directory,
-        SectionKind::MessageQueueDelta,
-    )? {
-        Some((entry, section)) => {
-            parse_message_queue_delta_section(section, entry, &dapp_ids, &config.config)?
-        }
-        None => (MessageQueueDelta::default(), BTreeSet::new()),
-    };
-    message_queue_delta.routing_view_id = wire_block.header.routing_view_id;
     let groups = match block_section(
         bytes,
         &wire_block.section_directory,
@@ -1531,6 +1560,17 @@ fn parse_avm_block_part_inner<'a>(
         Some((entry, section)) => wire::parse_account_dapp_groups(section, entry.item_count)?,
         None => Vec::new(),
     };
+    let ParsedQueueSection {
+        delta: mut message_queue_delta,
+        consumed_group_indices,
+        evidence: wire::ReceivedQueueEvidence { bm_token_ids, mut creation_authorizations },
+    } = match block_section(bytes, &wire_block.section_directory, SectionKind::MessageQueueDelta)? {
+        Some((entry, section)) => {
+            parse_message_queue_delta_section(section, entry, &groups, &config.config)?
+        }
+        None => ParsedQueueSection::default(),
+    };
+    message_queue_delta.routing_view_id = wire_block.header.routing_view_id;
     let account_updates =
         match block_section(bytes, &wire_block.section_directory, SectionKind::AccountUpdates)? {
             Some((entry, section)) => wire::parse_account_updates(
@@ -1605,10 +1645,14 @@ fn parse_avm_block_part_inner<'a>(
         }
         None => None,
     };
-    let economics_delta =
+    let (economics_delta, system_mint_indices) =
         match block_section(bytes, &wire_block.section_directory, SectionKind::EconomicsDelta)? {
-            Some((entry, section)) => parse_economics_delta(section, entry.item_count)?,
-            None => EconomicsDelta::default(),
+            Some((entry, section)) => parse_economics_delta(
+                section,
+                entry.item_count,
+                config.config.legacy_balance_rules,
+            )?,
+            None => (EconomicsDelta::default(), Vec::new()),
         };
     let bm_paid_ingress_delta =
         match block_section(bytes, &wire_block.section_directory, SectionKind::BmPaidIngressDelta)?
@@ -1629,7 +1673,11 @@ fn parse_avm_block_part_inner<'a>(
         &wire_block.section_directory,
         SectionKind::CodeDeployRecords,
     )? {
-        Some((entry, section)) => wire::parse_code_deploy_records(section, entry.item_count)?,
+        Some((entry, section)) => wire::parse_code_deploy_records(
+            section,
+            entry.item_count,
+            &mut creation_authorizations,
+        )?,
         None => Vec::new(),
     };
     let header = wire_block.header;
@@ -1646,12 +1694,16 @@ fn parse_avm_block_part_inner<'a>(
                 account_body_deltas,
                 account_image_proofs: std::sync::OnceLock::new(),
                 message_queue_delta,
+                message_queue_shape_limits: wire::MessageQueueShapeLimits::from(&config.config),
+                bm_token_ids,
+                creation_authorizations,
                 event_log_capnp,
                 event_records,
                 internal_event_ring_updates,
                 code_registry_delta,
                 produced_bundle_directory,
                 economics_delta,
+                system_mint_indices,
                 bm_paid_ingress_delta,
             })),
         },
@@ -1665,8 +1717,26 @@ pub fn validate_candidate_avm_block_part(
     block_part: &VerifiedAvmBlockPart<'_>,
     config: &ConfigSnapshot,
 ) -> Result<AvmBlockCommitment, AvmBlockError> {
+    validate_candidate_with_execution(block_part, config, true)
+}
+
+/// Validates one reference on the calling thread, including when its
+/// single-flight caller owns a validation slot on a Rayon worker.
+#[doc(hidden)]
+pub fn validate_candidate_avm_block_part_inline(
+    block_part: &VerifiedAvmBlockPart<'_>,
+    config: &ConfigSnapshot,
+) -> Result<AvmBlockCommitment, AvmBlockError> {
+    validate_candidate_with_execution(block_part, config, false)
+}
+
+fn validate_candidate_with_execution(
+    block_part: &VerifiedAvmBlockPart<'_>,
+    config: &ConfigSnapshot,
+    allow_parallel: bool,
+) -> Result<AvmBlockCommitment, AvmBlockError> {
     record_boundary(VALIDATE_CANDIDATE_AVM_BLOCK_PART_FUNCTION);
-    let result = validate_candidate_avm_block_part_inner(block_part, config);
+    let result = validate_candidate_avm_block_part_inner(block_part, config, allow_parallel);
     record_result(VALIDATE_CANDIDATE_AVM_BLOCK_PART_FUNCTION, &result);
     result
 }
@@ -1674,6 +1744,7 @@ pub fn validate_candidate_avm_block_part(
 fn validate_candidate_avm_block_part_inner(
     block_part: &VerifiedAvmBlockPart<'_>,
     config: &ConfigSnapshot,
+    allow_parallel: bool,
 ) -> Result<AvmBlockCommitment, AvmBlockError> {
     let parsed = parsed_apply_segment(&block_part.apply_segment)?;
     if block_part.bytes != parsed.wire_block.bytes
@@ -1684,8 +1755,12 @@ fn validate_candidate_avm_block_part_inner(
     {
         return Err(AvmBlockError::InvalidCommitment);
     }
-    let commitment =
-        wire::validate_wire_roots(&parsed.wire_block, &parsed.event_records, &config.config)?;
+    let commitment = wire::validate_wire_roots(
+        &parsed.wire_block,
+        &parsed.event_records,
+        &config.config,
+        allow_parallel,
+    )?;
     if commitment != block_part.commitment {
         return Err(AvmBlockError::InvalidCommitment);
     }
@@ -1702,11 +1777,23 @@ fn validate_candidate_avm_block_part_inner(
             .collect::<Result<Vec<_>, _>>()?;
         let _ = parsed.account_image_proofs.set(proofs);
     }
-    wire::validate_message_queue_delta_owned(&parsed.message_queue_delta, &config.config, false)?;
+    // The parser sealed the immutable queue against these actual limits and
+    // bound its routing view to the checked header. ConfigSnapshot fields are
+    // public, so a matching config hash alone cannot establish equal limits.
+    if parsed.message_queue_delta.routing_view_id != parsed.wire_block.header.routing_view_id {
+        return Err(AvmBlockError::InvalidMessageQueueDelta);
+    }
+    if parsed.message_queue_shape_limits != wire::MessageQueueShapeLimits::from(&config.config) {
+        wire::validate_message_queue_delta_owned(
+            &parsed.message_queue_delta,
+            &config.config,
+            false,
+        )?;
+    }
     if let Some(directory) = &parsed.produced_bundle_directory {
         wire::validate_produced_bundle_hashes(directory)?;
     }
-    validate_system_mint_records(&parsed.economics_delta, config)?;
+    validate_system_mint_records(parsed, config)?;
     Ok(commitment)
 }
 
@@ -1716,12 +1803,14 @@ fn validate_candidate_avm_block_part_inner(
 /// Conservation"). Execution and verifier replay prove the entry's
 /// `selected_code_id`.
 fn validate_system_mint_records(
-    economics: &EconomicsDelta,
+    parsed: &ParsedApplySegment<'_>,
     config: &ConfigSnapshot,
 ) -> Result<(), AvmBlockError> {
-    const SYSTEM_MINT: u16 = 14;
     let minters = &config.config.system.system_minters;
-    for record in economics.records.iter().filter(|record| record.reason == SYSTEM_MINT) {
+    for &index in &parsed.system_mint_indices {
+        #[cfg(test)]
+        test_decode_counts::MINT_CANDIDATES.set(test_decode_counts::MINT_CANDIDATES.get() + 1);
+        let record = &parsed.economics_delta.records[index];
         let address = (record.account_address.dapp_id, record.account_address.account_id);
         if record.debit_amount != 0
             || record.burn_amount != 0
@@ -1750,7 +1839,7 @@ fn validate_verifier_avm_block_part_inner(
     block_part: &VerifiedAvmBlockPart<'_>,
     config: &ConfigSnapshot,
 ) -> Result<AvmBlockCommitment, AvmBlockError> {
-    let commitment = validate_candidate_avm_block_part_inner(block_part, config)?;
+    let commitment = validate_candidate_avm_block_part_inner(block_part, config, true)?;
     let parsed = parsed_apply_segment(&block_part.apply_segment)?;
     wire::validate_full_account_images(&parsed.account_body_deltas, &config.config)?;
     wire::validate_message_queue_delta_owned(&parsed.message_queue_delta, &config.config, true)?;
@@ -1764,14 +1853,7 @@ fn validate_verifier_avm_block_part_inner(
     if let Some(directory) = &parsed.produced_bundle_directory {
         wire::validate_produced_bundle_messages(directory, &same_block_hashes, &config.config)?;
     }
-    for event in &parsed.event_records {
-        avm_event_capnp_codec::verify_capnp_event(
-            event,
-            &config.event_schema_profile,
-            &config.config,
-        )
-        .map_err(|_| AvmBlockError::InvalidEventLog)?;
-    }
+    wire::verify_event_records(&parsed.event_records, config)?;
     wire::validate_internal_event_ring_records(&parsed.internal_event_ring_updates, config)?;
     Ok(commitment)
 }
@@ -1852,8 +1934,7 @@ fn parse_account_body_deltas_structural<'a>(
         .ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
     block_bytes.get(payload_start..section_end).ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
 
-    let mut deltas = Vec::new();
-    deltas.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut deltas = Vec::with_capacity(count);
     let mut expected_payload_offset = payload_start;
     let mut body_pairs = BTreeSet::new();
     for descriptor in descriptors.as_chunks::<ACCOUNT_BODY_DELTA_LEN>().0.iter() {
@@ -2017,7 +2098,7 @@ fn push_borrowed_encoded_section<'a>(
     Ok(())
 }
 
-fn encode_economics_delta(delta: &EconomicsDelta) -> Result<Vec<u8>, AvmBlockError> {
+fn encode_economics_delta(delta: &EconomicsDelta, legacy: bool) -> Result<Vec<u8>, AvmBlockError> {
     #[cfg(test)]
     test_encode_counts::record_economics();
 
@@ -2032,22 +2113,26 @@ fn encode_economics_delta(delta: &EconomicsDelta) -> Result<Vec<u8>, AvmBlockErr
         .checked_mul(ECONOMICS_RECORD_LEN)
         .and_then(|length| length.checked_add(4))
         .ok_or(AvmBlockError::InvalidSectionDirectory)?;
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(encoded_len).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     bytes.extend_from_slice(&record_count.to_le_bytes());
-    let mut previous_key = None;
+    let mut previous = None;
     for record in &delta.records {
         let address = account_address_bytes(record.account_address);
-        let key = (address, record.currency_id, record.reason);
         if record.account_address.dapp_id == [0; 32]
             || record.account_address.account_id == [0; 32]
             || record.debit_amount == 0 && record.credit_amount == 0 && record.burn_amount == 0
-            || !matches!(record.reason, 1..=16)
-            || previous_key.is_some_and(|previous| previous >= key)
+            || !matches!(record.reason, 1..=17)
+            || (legacy && record.reason == ACCOUNT_LIMIT_BURN_REASON)
+            || (matches!(record.reason, CONTRACT_BURN_REASON | ACCOUNT_LIMIT_BURN_REASON)
+                && (record.debit_amount != 0
+                    || record.credit_amount != 0
+                    || record.burn_amount == 0))
+            || previous
+                .is_some_and(|previous| !wire::economics_record_follows(previous, record, legacy))
         {
             return Err(AvmBlockError::InvalidSectionDirectory);
         }
-        previous_key = Some(key);
+        previous = Some(record);
         bytes.extend_from_slice(&address);
         bytes.extend_from_slice(&record.currency_id.to_le_bytes());
         bytes.extend_from_slice(&record.debit_amount.to_le_bytes());
@@ -2063,26 +2148,22 @@ fn encode_economics_delta(delta: &EconomicsDelta) -> Result<Vec<u8>, AvmBlockErr
     Ok(bytes)
 }
 
-fn parse_economics_delta(bytes: &[u8], item_count: u32) -> Result<EconomicsDelta, AvmBlockError> {
-    wire::validate_economics_delta(bytes, item_count)?;
-    let count = usize::try_from(item_count).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
-    let mut records = Vec::new();
-    records.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
-    for record in bytes[4..].as_chunks::<ECONOMICS_RECORD_LEN>().0.iter() {
-        records.push(EconomicsDeltaRecord {
-            account_address: read_account_address(
-                record,
-                0,
-                AvmBlockError::InvalidSectionDirectory,
-            )?,
-            currency_id: read_u32(record, 64, AvmBlockError::InvalidSectionDirectory)?,
-            debit_amount: read_u128(record, 68, AvmBlockError::InvalidSectionDirectory)?,
-            credit_amount: read_u128(record, 84, AvmBlockError::InvalidSectionDirectory)?,
-            burn_amount: read_u128(record, 100, AvmBlockError::InvalidSectionDirectory)?,
-            reason: read_u16(record, 116, AvmBlockError::InvalidSectionDirectory)?,
-        });
-    }
-    Ok(EconomicsDelta { records })
+fn parse_economics_delta(
+    bytes: &[u8],
+    item_count: u32,
+    legacy: bool,
+) -> Result<(EconomicsDelta, Vec<usize>), AvmBlockError> {
+    let payload = wire::economics_records(bytes, item_count)?;
+    let mut records = Vec::with_capacity(payload.len());
+    let mut system_mint_indices = Vec::new();
+    wire::visit_economics_records(payload, legacy, |record| {
+        if record.reason == SYSTEM_MINT_REASON {
+            system_mint_indices.push(records.len());
+        }
+        records.push(record);
+        Ok(())
+    })?;
+    Ok((EconomicsDelta { records }, system_mint_indices))
 }
 
 fn parse_bm_paid_ingress_delta(
@@ -2091,8 +2172,7 @@ fn parse_bm_paid_ingress_delta(
 ) -> Result<Vec<BmPaidIngressDelta>, AvmBlockError> {
     wire::validate_bm_paid_ingress_delta(bytes, item_count)?;
     let count = usize::try_from(item_count).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
-    let mut records = Vec::new();
-    records.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
+    let mut records = Vec::with_capacity(count);
     for record in bytes.as_chunks::<BM_PAID_INGRESS_RECORD_LEN>().0.iter() {
         records.push(BmPaidIngressDelta {
             bm_id: read_array(record, 0, AvmBlockError::InvalidSectionDirectory)?,
@@ -2104,25 +2184,6 @@ fn parse_bm_paid_ingress_delta(
         });
     }
     Ok(records)
-}
-
-fn parse_dapp_ids(bytes: &[u8], item_count: u32) -> Result<Vec<[u8; 32]>, AvmBlockError> {
-    let count = usize::try_from(item_count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
-    if count.checked_mul(40) != Some(bytes.len()) {
-        return Err(AvmBlockError::InvalidAccountBodyDelta);
-    }
-    let mut dapp_ids = Vec::new();
-    dapp_ids.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
-    let mut previous = None;
-    for record in bytes.as_chunks::<40>().0.iter() {
-        let dapp_id = read_array(record, 0, AvmBlockError::InvalidAccountBodyDelta)?;
-        if dapp_id == [0; 32] || previous.is_some_and(|previous| previous >= dapp_id) {
-            return Err(AvmBlockError::InvalidAccountBodyDelta);
-        }
-        previous = Some(dapp_id);
-        dapp_ids.push(dapp_id);
-    }
-    Ok(dapp_ids)
 }
 
 #[derive(Clone, Debug)]
@@ -2142,10 +2203,7 @@ fn prepare_message_queue_delta_section<'a>(
         .len()
         .checked_mul(CONSUMED_MESSAGE_RANGE_LEN)
         .ok_or(AvmBlockError::InvalidMessageQueueDelta)?;
-    let mut payloads = Vec::new();
-    payloads
-        .try_reserve_exact(delta.consumed_ranges.len())
-        .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+    let mut payloads = Vec::with_capacity(delta.consumed_ranges.len());
     let mut payload_len = 0usize;
     for range in &delta.consumed_ranges {
         let records_len = range
@@ -2258,20 +2316,24 @@ fn encode_message_queue_delta_section(
     section_offset: usize,
 ) -> Result<Vec<u8>, AvmBlockError> {
     let plan = prepare_message_queue_delta_section(delta, dapp_ids, section_offset)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(plan.encoded_len)
-        .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+    let mut bytes = Vec::with_capacity(plan.encoded_len);
     append_message_queue_delta_section(&plan, &mut bytes)?;
     Ok(bytes)
+}
+
+#[derive(Default)]
+struct ParsedQueueSection<'a> {
+    delta: MessageQueueDelta<'a>,
+    consumed_group_indices: BTreeSet<usize>,
+    evidence: wire::ReceivedQueueEvidence,
 }
 
 fn parse_message_queue_delta_section<'a>(
     section: &'a [u8],
     entry: SectionDirectoryEntry,
-    dapp_ids: &[[u8; 32]],
+    groups: &[wire::AccountDappGroup],
     config: &AvmExecutionConfig,
-) -> Result<(MessageQueueDelta<'a>, BTreeSet<usize>), AvmBlockError> {
+) -> Result<ParsedQueueSection<'a>, AvmBlockError> {
     if entry.section_kind != SectionKind::MessageQueueDelta
         || u64::try_from(section.len()).ok() != Some(entry.byte_len)
     {
@@ -2308,10 +2370,7 @@ fn parse_message_queue_delta_section<'a>(
         if header_len > section.len() {
             break;
         }
-        let mut headers = Vec::new();
-        if headers.try_reserve_exact(range_count).is_err() {
-            return Err(AvmBlockError::InvalidMessageQueueDelta);
-        }
+        let mut headers = Vec::with_capacity(range_count);
         let mut expected_payload_offset = match section_start.checked_add(header_len) {
             Some(offset) => offset,
             None => continue,
@@ -2323,7 +2382,7 @@ fn parse_message_queue_delta_section<'a>(
                 0,
                 AvmBlockError::InvalidMessageQueueDelta,
             )?) {
-                Ok(index) if index < dapp_ids.len() => index,
+                Ok(index) if index < groups.len() => index,
                 _ => {
                     candidate_valid = false;
                     break;
@@ -2377,10 +2436,7 @@ fn parse_message_queue_delta_section<'a>(
             Some(offset) if offset <= section.len() => offset,
             _ => continue,
         };
-        let mut consumed_ranges = Vec::new();
-        consumed_ranges
-            .try_reserve_exact(range_count)
-            .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+        let mut consumed_ranges = Vec::with_capacity(range_count);
         let mut consumed_group_indices = BTreeSet::new();
         for (group_index, account_id, first_queue_seq, count, read_tail, offset, len) in &headers {
             let relative =
@@ -2399,10 +2455,7 @@ fn parse_message_queue_delta_section<'a>(
                 candidate_valid = false;
                 break;
             };
-            let mut records = Vec::new();
-            records
-                .try_reserve_exact(record_count)
-                .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+            let mut records = Vec::with_capacity(record_count);
             for record in records_bytes.as_chunks::<CONSUMED_MESSAGE_RECORD_LEN>().0.iter() {
                 if record.get(2..4) != Some(&[0; 2]) {
                     candidate_valid = false;
@@ -2421,7 +2474,7 @@ fn parse_message_queue_delta_section<'a>(
             consumed_group_indices.insert(*group_index);
             consumed_ranges.push(ConsumedIncomingMessageRange {
                 account_address: AccountAddress {
-                    dapp_id: dapp_ids[*group_index],
+                    dapp_id: groups[*group_index].dapp_id,
                     account_id: *account_id,
                 },
                 first_queue_seq: *first_queue_seq,
@@ -2465,10 +2518,7 @@ fn parse_message_queue_delta_section<'a>(
             Some(offset) if offset <= section.len() => offset,
             _ => continue,
         };
-        let mut local_records = Vec::new();
-        local_records
-            .try_reserve_exact(local_count)
-            .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+        let mut local_records = Vec::with_capacity(local_count);
         for record in section[local_records_start..local_records_end]
             .as_chunks::<SAME_BLOCK_MESSAGE_RECORD_LEN>()
             .0
@@ -2514,8 +2564,8 @@ fn parse_message_queue_delta_section<'a>(
             produced_internal_message_bundles: Vec::new(),
             external_ingress,
         };
-        if wire::validate_message_queue_delta_owned(&delta, config, false).is_ok() {
-            return Ok((delta, consumed_group_indices));
+        if let Ok(evidence) = wire::validate_received_message_queue_delta(&delta, config) {
+            return Ok(ParsedQueueSection { delta, consumed_group_indices, evidence });
         }
     }
     Err(AvmBlockError::InvalidMessageQueueDelta)
@@ -2551,20 +2601,12 @@ fn read_array<const N: usize>(
         .map_err(|_| error)
 }
 
-fn read_u16(bytes: &[u8], offset: usize, error: AvmBlockError) -> Result<u16, AvmBlockError> {
-    Ok(u16::from_le_bytes(read_array(bytes, offset, error)?))
-}
-
 fn read_u32(bytes: &[u8], offset: usize, error: AvmBlockError) -> Result<u32, AvmBlockError> {
     Ok(u32::from_le_bytes(read_array(bytes, offset, error)?))
 }
 
 fn read_u64(bytes: &[u8], offset: usize, error: AvmBlockError) -> Result<u64, AvmBlockError> {
     Ok(u64::from_le_bytes(read_array(bytes, offset, error)?))
-}
-
-fn read_u128(bytes: &[u8], offset: usize, error: AvmBlockError) -> Result<u128, AvmBlockError> {
-    Ok(u128::from_le_bytes(read_array(bytes, offset, error)?))
 }
 
 fn build_account_body_delta_inner(
@@ -2918,7 +2960,8 @@ fn chunk_range(
 fn reserve_to_len(bytes: &mut Vec<u8>, required_len: usize) -> Result<(), AvmBlockError> {
     let additional =
         required_len.checked_sub(bytes.len()).ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
-    bytes.try_reserve_exact(additional).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)
+    bytes.reserve_exact(additional);
+    Ok(())
 }
 
 fn usize_to_u64(value: usize) -> Result<u64, AvmBlockError> {

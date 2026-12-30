@@ -8,13 +8,20 @@ do instead. Each item links to the page with the details.
 - **Network reads come from the Block Manager.** The `avm-local-stand`
   network commands send deploys and calls and read the status of a message
   you sent. No command reads accounts or events for you: only
-  `network-deploy --bm-endpoint` reads the deployed account internally, to
-  confirm the deploy. On shellnet read accounts and events from
-  the Block Manager's `/v2/account` and GraphQL `blockchain { avm_events }`,
-  for example with the wallet example's `shellnet_read.py`; see
+  `network-deploy` with `--network` or `--bm-endpoint` reads the deployed
+  account internally, to confirm the deploy. The library function
+  `avm_network_client::bm_request` sends one read, such as `/v2/account` or
+  GraphQL, to the first Block Manager of a list that answers it, but follows no
+  pages; see [reads from several Block Managers](host-libraries.md#read-from-several-block-managers).
+  From a shell read with the wallet example's `shellnet_read.py`; see
   [read accounts and events](network.md#read-accounts-and-events).
+- **No node address of the main network yet.** `--network mainnet` serves reads
+  only. A send ends at once with an error until a release lists the nodes; name
+  a node with `--endpoint`.
 - **Message status is short-lived.** Only the node that queued a message
-  knows its status, for 10 minutes; see
+  knows its status, for at most 10 minutes. It forgets the status earlier when
+  it restarts or when its status log is full. The status is then `unknown`,
+  also for a message that a block executed; see
   [network message statuses](statuses-and-errors.md#network-message-statuses).
 - **`consumed` is not final.** The block that consumed a message can still be
   discarded before it is final.
@@ -22,7 +29,9 @@ do instead. Each item links to the page with the details.
   indexes AVM events, not AVM accounts or messages.
 - **BM public endpoints are still being updated.** Send messages straight to
   the node; `--bm-endpoint` is optional. On shellnet send without it for now:
-  messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. See [Shellnet](network.md#shellnet).
+  messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation.
+  `--network` sends without a token unless a node requires one. See
+  [Shellnet](network.md#shellnet).
 - **HTTPS uses TLS 1.3 and the public web roots.** The network commands
   refuse a server that offers only TLS 1.2, a server certificate that the
   bundled Mozilla root store does not authenticate, and an IPv6 address

@@ -116,7 +116,7 @@ def main():
             serial = len(probes)
             row = dict(project=project, stack_bytes=stack, arena_bytes=selected_arena,
                        max_memory_bytes=selected_maximum, passed=True)
-            peak, initial, effective_arena = 0, 0, None
+            peak, initial, effective_arena, module_bytes = 0, 0, None, 0
             built = {}
             tested_hashes = set()
             for h in hashes:
@@ -144,6 +144,7 @@ def main():
                     capacity = int(re.search(r'^arena_bytes: (\d+)$', provenance, re.MULTILINE)[1])
                     effective_arena = capacity if effective_arena is None else max(effective_arena, capacity)
                     built[key] = module
+                    module_bytes = max(module_bytes, module.stat().st_size)
                 module = built[key]
                 if optimization:
                     if args.optimizer is None:
@@ -183,7 +184,7 @@ def main():
                     initial = max(initial, max(int(value[0]) for value in usage))
                     peak = max(peak, max(int(value[1]) for value in usage))
             row.update(initial_memory_bytes=initial, peak_memory_bytes=peak, effective_arena_bytes=effective_arena,
-                       tested_wasm_hashes=sorted(tested_hashes))
+                       tested_wasm_hashes=sorted(tested_hashes), module_bytes=module_bytes)
             probes.append(row)
             (args.output / 'probes.json').write_text(json.dumps(probes, indent=2) + '\n')
             (args.output / 'progress.json').write_text(json.dumps(row) + '\n')
@@ -232,7 +233,7 @@ def main():
         qualified = probe(stack, arena, declared)
         if not qualified['passed']:
             raise ValueError('page-rounded deployment maximum fails contract tests')
-        record = dict(version=2, stack_bytes=stack, arena_bytes=arena,
+        record = dict(version=2, module_bytes=qualified['module_bytes'], stack_bytes=stack, arena_bytes=arena,
             initial_memory_bytes=qualified['initial_memory_bytes'], peak_memory_bytes=qualified['peak_memory_bytes'],
             test_calls=sum(len(cases[h]) for h in hashes), test_wasm_hashes=qualified['tested_wasm_hashes'])
         results.append(dict(project=project, **record, lower_stack_failed=lower_stack_failed,
@@ -240,7 +241,7 @@ def main():
         (project_dir / 'avm-memory.json').write_text(json.dumps(record, indent=2) + '\n')
         (args.output / 'result.json').write_text(json.dumps(dict(passed=True, examples=results), indent=2) + '\n')
     for row in results:
-        record = {key: value for key, value in row.items() if key in ('version', 'stack_bytes', 'arena_bytes', 'initial_memory_bytes', 'peak_memory_bytes', 'test_calls', 'test_wasm_hashes')}
+        record = {key: value for key, value in row.items() if key in ('version', 'module_bytes', 'stack_bytes', 'arena_bytes', 'initial_memory_bytes', 'peak_memory_bytes', 'test_calls', 'test_wasm_hashes')}
         (args.sdk / row['project'] / 'avm-memory.json').write_text(json.dumps(record, indent=2) + '\n')
     print(f'PASS: measured stack, live arena and page-rounded memory for {len(results)} contracts')
 

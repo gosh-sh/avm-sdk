@@ -379,7 +379,7 @@ impl Runtime {
     fn begin(&self, parent_block_id: [u8; 32], deadline: Option<Instant>) -> Context {
         let Ok(previous) =
             self.next_attempt
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         else {
             return Context::Overflow;
         };
@@ -392,7 +392,7 @@ impl Runtime {
         if self
             .counters
             .active_attempts
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 (count < CAPACITY).then_some(count + 1)
             })
             .is_err()

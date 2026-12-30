@@ -344,29 +344,34 @@ fn edit_node(
     (changed, removed)
 }
 
+use super::ranges::split;
+use super::ranges::RangeNode;
 #[cfg(test)]
 use super::ranges::SPLIT_VISITS;
-use super::ranges::{split, RangeNode};
 
 impl RangeNode for Node {
     fn key(&self) -> &[u8] {
         &self.key
     }
+
     fn branch_depth(&self) -> u16 {
         self.branch_depth
     }
+
     fn children(&self) -> Option<&[(u8, Arc<Self>)]> {
         match &self.kind {
             NodeKind::Branch(children) => Some(children),
             _ => None,
         }
     }
+
     fn into_children(mut self) -> Vec<(u8, Arc<Self>)> {
         let NodeKind::Branch(children) = std::mem::replace(&mut self.kind, NodeKind::Leaf) else {
             unreachable!("disjoint edit ranges")
         };
         children
     }
+
     fn branch(children: Vec<(u8, Arc<Self>)>, branch_depth: u16, depth: u16) -> Option<Arc<Self>> {
         branch(children, branch_depth, depth)
     }
@@ -378,8 +383,9 @@ fn join(left: Option<Arc<Node>>, right: Option<Arc<Node>>, depth: u16) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeMap;
+
+    use super::*;
 
     fn key(value: u32) -> [u8; 64] {
         let mut key = [0x37; 64];

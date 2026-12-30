@@ -24,5 +24,18 @@ event-rings = []
 
 # The combined entrypoint for a contract that can mint and burn.
 mint-burn = ["system-mint", "contract-burn"]
+# The deferred self-messages: a message of the contract to itself that executes
+# in a later block, for work in slices. A contract that sends none compiles
+# without it and builds to the same WASM. A later version of the code keeps it
+# while such a message may still wait: without it the code cannot read one.
+deferred-self = []
+
+# The self-destruct output of a MessageIsolated guest.
+self-destruct = []
 
 [dependencies]
+
+[[example]]
+name = "self_destruct"
+crate-type = ["cdylib"]
+required-features = ["self-destruct"]

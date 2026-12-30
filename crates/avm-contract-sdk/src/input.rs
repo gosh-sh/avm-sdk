@@ -755,7 +755,7 @@ fn decode_internal_message(bytes: &[u8]) -> Result<InternalMessage<'_>, DecodeEr
         & !(INTERNAL_FLAG_CALLBACK
             | INTERNAL_FLAG_DEPLOY
             | INTERNAL_FLAG_CALLBACK_REQUEST
-            | INTERNAL_FLAG_EVENT_READS)
+            | (INTERNAL_FLAG_EVENT_READS | deferred_flag(flags, header)))
         != 0
         || flags & INTERNAL_FLAG_CALLBACK != 0
             && flags & (INTERNAL_FLAG_DEPLOY | INTERNAL_FLAG_CALLBACK_REQUEST) != 0
@@ -1057,4 +1057,29 @@ impl<'a> Reader<'a> {
             Err(DecodeError::TrailingBytes)
         }
     }
+}
+
+// The deferred flag follows every other item of this file, so a contract built
+// without the feature `deferred-self` keeps its exact WASM.
+/// `AvmInternalMessage.flags` bit 5, `is_deferred`.
+#[cfg(feature = "deferred-self")]
+pub(crate) const INTERNAL_FLAG_DEFERRED: u8 = 1 << 5;
+
+/// `is_deferred` where a message may carry it: from an account to itself and
+/// not in a callback.
+#[cfg(feature = "deferred-self")]
+fn deferred_flag(flags: u8, header: &[u8]) -> u8 {
+    if flags & INTERNAL_FLAG_DEFERRED != 0
+        && flags & INTERNAL_FLAG_CALLBACK == 0
+        && header.get(48..112) == header.get(112..176)
+    {
+        INTERNAL_FLAG_DEFERRED
+    } else {
+        0
+    }
+}
+
+#[cfg(not(feature = "deferred-self"))]
+const fn deferred_flag(_: u8, _: &[u8]) -> u8 {
+    0
 }

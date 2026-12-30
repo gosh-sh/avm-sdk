@@ -1,7 +1,8 @@
-use imbl::Vector;
 use std::cmp::Ordering;
 use std::ops::Deref;
 use std::sync::Arc;
+
+use imbl::Vector;
 
 type Key = [u8; 64];
 
@@ -62,8 +63,8 @@ impl<V> Deref for Page<V> {
 }
 
 impl<'a, V> IntoIterator for &'a Page<V> {
-    type Item = &'a (Key, V);
     type IntoIter = std::slice::Iter<'a, (Key, V)>;
+    type Item = &'a (Key, V);
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -71,8 +72,8 @@ impl<'a, V> IntoIterator for &'a Page<V> {
 }
 
 impl<V: Clone> IntoIterator for Page<V> {
-    type Item = (Key, V);
     type IntoIter = std::vec::IntoIter<(Key, V)>;
+    type Item = (Key, V);
 
     fn into_iter(self) -> Self::IntoIter {
         let values = if self.1.is_some() { self.to_vec() } else { Arc::unwrap_or_clone(self.0) };
@@ -664,10 +665,11 @@ impl<V: Clone> FromIterator<(Key, V)> for AccountRecords<V> {
 }
 
 impl<V: Clone> IntoIterator for AccountRecords<V> {
-    type Item = (Key, V);
     type IntoIter = std::iter::Flatten<
         imbl::vector::ConsumingIter<Page<V>, imbl::shared_ptr::DefaultSharedPtr>,
     >;
+    type Item = (Key, V);
+
     fn into_iter(self) -> Self::IntoIter {
         self.pages.into_iter().flatten()
     }
@@ -675,12 +677,12 @@ impl<V: Clone> IntoIterator for AccountRecords<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeMap;
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    use super::*;
 
     struct Value(usize, Arc<AtomicUsize>);
 

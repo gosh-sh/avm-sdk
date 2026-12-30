@@ -7,6 +7,12 @@ license-file.workspace = true
 
 [lib]
 
+[features]
+# Queue and consumer test fixtures build an `ExternalIngressRecord` without the
+# ingress check (`ExternalIngressRecord::unverified_for_tests`); no production
+# build enables it.
+test-unverified-records = []
+
 [dependencies]
 avm-canonical = { path = "../avm-canonical" }
 avm-config = { path = "../avm-config" }

@@ -1,5 +1,6 @@
-use super::*;
 use avm_types::FlushResult;
+
+use super::*;
 
 /// Immutable archive handoff. Only validated update plans can create it.
 #[derive(Clone, Debug, Eq, PartialEq)]

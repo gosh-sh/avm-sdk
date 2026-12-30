@@ -1,0 +1,28 @@
+[build]
+max_memory_bytes = 1048576
+stack_bytes = 16384
+arena_bytes = 65536
+
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "c105c105c105c105c105c105c105c105c105c105c105c105c105c105c105c105"
+owner_key_offset = 0
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+len = 32
+name = "owner"
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+len = 64
+name = "beneficiary"
+
+[[abi.methods]]
+name = "vault.close"
+input_type_id = 2

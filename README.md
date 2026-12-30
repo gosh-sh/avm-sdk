@@ -18,7 +18,7 @@ Production AVM runtime source remains in the private Acki Nacki repository.
 Every release records the exact source commit and SHA-256 hashes of all shipped
 files.
 
-SDK 0.7.7 runs Core-WASM V2 contracts on Wasmtime 48.0.8 and builds them with
+SDK 0.8.0 runs Core-WASM V2 contracts on Wasmtime 48.0.12 and builds them with
 guest Rust/Cargo 1.99.1. Follow the documentation included with the exact
 installed bundle. Native runtime tools have their separate Rust/Cargo 1.98.0
 build identity in the profile and provenance. Earlier releases retain their own
@@ -29,8 +29,11 @@ profiles and compilers.
 Requirements: Linux x86-64-v3, the binary's declared GNU libc version, Bash,
 Python 3.11+, `gh`, `jq`, and Rust/Cargo 1.99.1 with the wasm32 target.
 Use the tools, profile and documentation from the same bundle. These
-instructions require the matching SDK 0.7.7 Core-WASM V2 bundle; keep older
+instructions require the matching SDK 0.8.0 Core-WASM V2 bundle; keep older
 release tools and retained state together.
+
+SDK 0.8.0 is a prerelease (0.8.0-pre.1). It installs only with its tag; without
+a tag the installer selects the latest full release.
 
 Set `RELEASE_TAG` to the matching immutable published tag before downloading:
 
@@ -57,6 +60,8 @@ the page that answers your question.
 | [Contract Examples](examples/README.md) | What does a real contract look like? |
 | [Owner Key And External Calls](docs/owner-key-and-external-calls.md) | Who can call my contract, and how do I set and rotate its key? |
 | [Events](docs/events.md) | How do I emit an event and read events? |
+| [Close a contract](docs/self-destruct.md) | How can the owner close a contract and recover its balances? |
+| [Long Work In Slices](docs/deferred-messages.md) | How does a contract do work that is too long for one call? |
 | [FUEL And SHELL](docs/fuel-and-fees.md) | What does a call cost, which routes are free, how big a reserve do I need? |
 | [Runtime Limits, Rent And Addresses](docs/runtime-limits.md) | Which size and FUEL limits apply, how does storage rent work, how is an address derived? |
 | [Contract Memory Maximum And Local Checks](docs/contract-memory.md) | How do I size stack, arena and memory? |

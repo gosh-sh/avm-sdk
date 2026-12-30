@@ -11,3 +11,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 avm-contract-sdk = { path = "../../crates/avm-contract-sdk" }
+
+[profile.release]
+overflow-checks = true

@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use avm_canonical::hash_domain;
 use avm_canonical::HashDomain;
@@ -63,6 +64,67 @@ impl ExternalIngressAuth {
     /// no token, or an invalid one under a policy that allows unattributed ingress.
     pub fn is_attributed(&self) -> bool {
         self.bm_id != [0; 32] || self.token_id != [0; 16]
+    }
+}
+
+/// An external that passed the ingress check: the buffer the message already
+/// lives in (shared, not copied), the check's result and the two header fields
+/// that queue import places it by. The external id and signature are checked
+/// once, at ingress, and never again: queue import
+/// trusts this record and parses, copies and hashes nothing. Its fields are
+/// private and only [`validate_external_ingress_record`] creates one, so a
+/// record that the ingress check did not produce cannot be imported.
+///
+/// ```compile_fail
+/// use avm_external_ingress::ExternalIngressRecord;
+/// fn forge(bytes: std::sync::Arc<[u8]>, auth: avm_external_ingress::ExternalIngressAuth) {
+///     let _ = ExternalIngressRecord { bytes, auth, destination: unimplemented!(), expire_at: 0 };
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalIngressRecord {
+    bytes: Arc<[u8]>,
+    auth: ExternalIngressAuth,
+    destination: AccountAddress,
+    expire_at: u32,
+}
+
+impl ExternalIngressRecord {
+    /// The canonical external bytes that the ingress check read.
+    pub fn bytes(&self) -> &Arc<[u8]> {
+        &self.bytes
+    }
+
+    /// The result of the ingress check of [`Self::bytes`].
+    pub fn auth(&self) -> &ExternalIngressAuth {
+        &self.auth
+    }
+
+    /// The destination that the checked message names.
+    pub fn destination(&self) -> AccountAddress {
+        self.destination
+    }
+
+    /// The `expire_at` that the checked message names.
+    pub fn expire_at(&self) -> u32 {
+        self.expire_at
+    }
+
+    /// A record that no ingress check produced, for the fixtures of queue
+    /// and consumer tests only: the header fields come from a parse of
+    /// `bytes`, or are zero when they do not parse. No production build
+    /// enables this feature.
+    #[cfg(feature = "test-unverified-records")]
+    pub fn unverified_for_tests(
+        bytes: Arc<[u8]>,
+        auth: ExternalIngressAuth,
+        config: &AvmExecutionConfig,
+    ) -> Self {
+        let (destination, expire_at) = match avm_message_codec::parse_message_view(&bytes, config) {
+            Ok(MessageView::External(view)) => (view.dst_account_address(), view.expire_at()),
+            _ => (AccountAddress { dapp_id: [0; 32], account_id: [0; 32] }, 0),
+        };
+        Self { bytes, auth, destination, expire_at }
     }
 }
 
@@ -467,9 +529,12 @@ pub fn external_call_key(
     if owner_key_offset.is_none() {
         let destination = message.dst_account_address();
         let address = (destination.dapp_id, destination.account_id);
-        if config.system.system_minters.iter().any(|minter| {
-            minter.address == address && minter.selected_code_id == selected_code_id
-        }) {
+        if config
+            .system
+            .system_minters
+            .iter()
+            .any(|minter| minter.address == address && minter.selected_code_id == selected_code_id)
+        {
             return Some(message.pubkey());
         }
     }
@@ -507,6 +572,36 @@ pub fn validate_external_ingress(
         ),
     }
     result
+}
+
+/// [`validate_external_ingress`] of `parsed`, the codec parse of the buffer
+/// `bytes`, sealed with a shared reference to that buffer into the record that
+/// queue import takes. It hashes, parses and copies nothing more: `parsed`
+/// carries the id that the codec computed once at ingress. A `parsed` that
+/// does not read this very buffer fails as an invalid signature before any
+/// check, since no check covers that buffer.
+pub fn validate_external_ingress_record(
+    bytes: &Arc<[u8]>,
+    parsed: &ParsedMessage<'_>,
+    bm_auth_token: Option<&BmTokenView<'_>>,
+    verifier: &dyn ExternalAuthVerifier,
+    batch_state: &mut ExternalIngressBatchState,
+    config: &AvmExecutionConfig,
+) -> Result<ExternalIngressRecord, ExternalIngressError> {
+    let MessageView::External(view) = parsed.view else {
+        return Err(ExternalIngressError::InvalidUserSignature);
+    };
+    if !std::ptr::eq(view.original_canonical_bytes(), &bytes[..]) {
+        return Err(ExternalIngressError::InvalidUserSignature);
+    }
+    validate_external_ingress(parsed, bm_auth_token, verifier, batch_state, config).map(|auth| {
+        ExternalIngressRecord {
+            bytes: Arc::clone(bytes),
+            auth,
+            destination: view.dst_account_address(),
+            expire_at: view.expire_at(),
+        }
+    })
 }
 
 pub fn record_paid_success(

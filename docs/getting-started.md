@@ -1,6 +1,6 @@
 # Getting Started
 
-These instructions describe SDK 0.7.7 and Core-WASM V2. Use its matching
+These instructions describe SDK 0.8.0 and Core-WASM V2. Use its matching
 builder, local stand and profile bundle. Earlier releases retain their own
 compilers/profiles; follow the documentation inside each installed release.
 A [local bundle](releases.md#install-a-prepared-local-bundle) can also be
@@ -22,8 +22,9 @@ The installer places the selected release under
 export PATH="${HOME}/.local/bin:${PATH}"
 ```
 
-Choose the matching immutable `RELEASE_TAG` from the SDK 0.7.7 release page.
-An unqualified install command selects the latest published release.
+Choose the matching immutable `RELEASE_TAG` from the SDK 0.8.0 release page.
+SDK 0.8.0 is a prerelease (0.8.0-pre.1): it installs only with its tag.
+An unqualified install command selects the latest full release, which is older.
 
 ## Initialize The Stand
 
@@ -52,6 +53,13 @@ Each example records its tested stack, ABI arena and peak memory in
 `avm-memory.json`. Deployment builds use those resources unless explicitly
 overridden in `avm-contract.toml` or, for the arena, in the export macro.
 Read [contract memory](contract-memory.md) before repeating or extending tests.
+After a change that makes the module larger the deployment build stops and names
+the command that measures again; `--for-testing` builds without a measurement,
+for local tests only. See
+[when the module grows](contract-memory.md#when-the-module-grows).
+
+An integer overflow in a contract stops the call with status 30; see
+[arithmetic](concepts.md#arithmetic).
 
 Copy an example inside this checkout before modifying it so its relative SDK
 dependency remains valid. The build command compiles the contract twice,

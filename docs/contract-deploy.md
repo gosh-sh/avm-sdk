@@ -9,7 +9,7 @@ already committed.
 A deploy that names committed code, with `code_len = 0`, can be an external
 message or an internal message from a contract. It carries no module bytes and
 keeps the 65536-byte message body limit. It pays no publication fee when it
-names a published selection, and a publication fee of one unit, 1000 SHELL,
+names a published selection, and a publication fee of one unit, 1000 [fee units](fuel-and-fees.md#fee-units),
 when it introduces a new selection over the committed code. On the
 local stand, deploy over committed code with `deploy --package-id <id>
 --selected-code-id <id>`; `inspect` lists the package and its prepared
@@ -71,7 +71,10 @@ avm-local-stand network-deploy --endpoint "$AVM_NODE" \
 ```
 
 With `--package-owner-key` the deploy publishes the artifacts as a new package
-through the three-phase deploy. With `--committed` instead it deploys another
+through the three-phase deploy. Use `--no-package-owner` instead for a new
+package without an owner. For example, the DNS root uses the DNS package
+without a package owner. Only the root can deploy a named account, by
+internal message within its own DApp. With `--committed` instead it deploys another
 account over the committed code of the same artifacts, at once. The result
 names the address, `package_id`, `selected_code_id` and `code_hash`.
 
@@ -88,7 +91,7 @@ consumed.
 
 | Item | Value |
 |---|---|
-| Publication fee | 1000 SHELL for every started 40960-byte unit of code, with 256 functions per unit; see [code publication fee](fuel-and-fees.md#code-publication-fee) |
+| Publication fee | 1000 fee units (1000 SHELL on 1.2) for every started 40960-byte unit of code, with 256 functions per unit; see [code publication fee](fuel-and-fees.md#code-publication-fee) |
 | `max_code_deploy_body_size` | 3145728 bytes, the body of a deploy that carries code |
 | `max_code_size` | 3145440 bytes, the module: the body cap minus the 288-byte fixed deploy header |
 | `max_code_deploy_input_bytes` | 3276800 bytes, the `init` input of a deploy that carries code |

@@ -312,21 +312,37 @@ impl Eq for RetainedAvmAccount {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct RetainedAccountLayout {
-    flags: u8,
-    selected_code_id: SelectedCodeId,
+    // All fields are established by the one successful decode. Store rent's
+    // decoded scalars without u128 alignment padding in every retained image.
+    due_payment: [u8; 16],
+    last_paid: Option<u32>,
+    data_offset: u32,
     extra_count: u16,
-    rent: AvmAccountRent,
-    data_offset: usize,
+    flags: u8,
+    unpaid_tx_count: u8,
 }
 
 impl RetainedAccountLayout {
     fn from_loaded(loaded: LoadedAvmAccount<'_>) -> Self {
+        let rent = loaded.record.rent;
         Self {
-            flags: loaded.record.flags,
-            selected_code_id: loaded.record.selected_code_id,
+            due_payment: rent.storage_due_payment.to_le_bytes(),
+            last_paid: rent.storage_last_paid,
+            // Only the fixed prefix, u16 extra entries and at most
+            // MAX_RENT_LEN bytes precede data. Their sum fits u32.
+            data_offset: u32::try_from(loaded.canonical_bytes.len() - loaded.record.data.len())
+                .expect("validated account data offset fits u32"),
             extra_count: loaded.record.extra.count,
-            rent: loaded.record.rent,
-            data_offset: loaded.canonical_bytes.len() - loaded.record.data.len(),
+            flags: loaded.record.flags,
+            unpaid_tx_count: rent.storage_unpaid_tx_count,
+        }
+    }
+
+    fn rent(self) -> AvmAccountRent {
+        AvmAccountRent {
+            storage_due_payment: u128::from_le_bytes(self.due_payment),
+            storage_last_paid: self.last_paid,
+            storage_unpaid_tx_count: self.unpaid_tx_count,
         }
     }
 }
@@ -360,13 +376,18 @@ impl RetainedAvmAccount {
             account_hash: self.account_hash,
             record: AvmAccountRecordView {
                 flags: layout.flags,
-                selected_code_id: layout.selected_code_id,
+                // The selected id occupies the same fixed 32 bytes in every
+                // already sealed image. Copy those bytes into the returned
+                // view instead of storing a second copy in every RAM owner.
+                selected_code_id: bytes[SELECTED_CODE_ID_OFFSET..SELECTED_CODE_ID_END]
+                    .try_into()
+                    .expect("validated account selected code id"),
                 extra: AccountExtraSectionView {
                     canonical_bytes: &bytes[EXTRA_ENTRIES_OFFSET..extra_end],
                     count: layout.extra_count,
                 },
-                rent: layout.rent,
-                data: &bytes[layout.data_offset..],
+                rent: layout.rent(),
+                data: &bytes[layout.data_offset as usize..],
             },
             canonical_bytes: bytes,
         }

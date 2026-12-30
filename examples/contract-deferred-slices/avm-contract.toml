@@ -1,0 +1,86 @@
+[build]
+max_memory_bytes = 1048576
+stack_bytes = 16384
+arena_bytes = 65536
+
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "3443344334433443344334433443344334433443344334433443344334433443"
+owner_key_offset = 0
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "bytes"
+name = "slices_state"
+
+[[abi.types]]
+id = 2
+kind = "u64"
+name = "slices_u64"
+
+[[abi.types]]
+id = 3
+kind = "struct"
+name = "slices_start_request"
+
+[[abi.types.fields]]
+id = 1
+type_id = 2
+name = "total"
+
+[[abi.types.fields]]
+id = 2
+type_id = 2
+name = "per_slice"
+
+[[abi.types]]
+id = 4
+kind = "struct"
+name = "slices_resume_request"
+
+[[abi.types.fields]]
+id = 1
+type_id = 2
+name = "per_slice"
+
+[[abi.methods]]
+name = "slices.start"
+input_type_id = 3
+
+[[abi.methods]]
+name = "slices.resume"
+input_type_id = 4
+
+[[abi.methods]]
+name = "slices.run"
+
+[[abi.methods]]
+name = "slices.result"
+
+[[abi.errors]]
+status_code = 1400
+name = "invalid_init"
+message = "a deploy creates the account from empty data"
+
+[[abi.errors]]
+status_code = 1401
+name = "invalid_state"
+message = "the account data is not the state of this contract"
+
+[[abi.errors]]
+status_code = 1402
+name = "invalid_input"
+message = "the message is not a valid call of this contract"
+
+[[abi.errors]]
+status_code = 1403
+name = "busy"
+message = "a slice of the work still waits"
+
+[[abi.errors]]
+status_code = 1404
+name = "nothing_to_resume"
+message = "no rounds of the work are left"

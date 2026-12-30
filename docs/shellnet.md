@@ -18,11 +18,11 @@ The network names the current block producer by host name only, as
 `shellnet-N.testbk.ackinacki.org`. Those hosts are served over HTTPS, and the
 producer changes from time to time. The answers that name another producer are
 `WRONG_PRODUCER`, `NOT_BLOCK_PRODUCER` (also in a status answer) and
-`THREAD_MISMATCH`. From SDK 0.7.5 the `network-*` commands take an `https://`
-endpoint and resend the message to the named producer over HTTPS themselves:
-pass a Block Keeper, for example
-`--endpoint https://shellnet-1.testbk.ackinacki.org`. Read the status of a
-message from the producer that the command's output names in `outcome.url`.
+`THREAD_MISMATCH`. With `--network shellnet` the `network-*` commands know these
+nodes: they begin with one of them, go on with the next one when it fails, and
+resend the message to the named producer themselves. See
+[several nodes](network.md#several-nodes). `network-status --network shellnet`
+asks the nodes for the status of a message.
 
 ## Getting SHELL
 
@@ -31,7 +31,7 @@ Anyone can call the shellnet SHELL minter `51f87c509122d9596d67f96e05f84bfdeb506
 
 ```sh
 M=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
-avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org \
+avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$SDK/profiles/wasmtime-release-profile.v1" --key any.key \
   --address "$M:$M" --acab "$SDK/examples/wallet/shellnet-shell-minter.acab" --method shellnet.mint \
   --args-json '{"destination":"<dapp>:<account>","amount":10000000000,"fuel_fee_shells":1,"method_id":6078889363790058313}' \
@@ -50,7 +50,7 @@ mints the currency `currency_id` (1 NACKL, 2 SHELL, 3 USDC) and sends it to
 
 ```sh
 E=f722f0ad15ae9cca1e32dd9bb34cd0b89617d3554d0813d6651c8321169ffdd7
-avm-local-stand network-call --endpoint https://shellnet-3.testbk.ackinacki.org \
+avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$SDK/profiles/wasmtime-release-profile.v1" --key any.key \
   --address "$E:$E" --acab "$SDK/examples/wallet/shellnet-ecc-minter.acab" --method shellnet.mint_ecc \
   --args-json '{"destination":"<dapp>:<account>","amount":5000000,"fuel_fee_shells":1,"method_id":6078889363790058313,"currency_id":3}' \
@@ -65,7 +65,7 @@ Build each contract from its own directory with `avm-contract-build build --mani
 1.99.1; for miner-order and mining_root set `RUSTUP_TOOLCHAIN=1.99.1`). Then:
 
 ```sh
-avm-local-stand network-deploy --endpoint https://shellnet-1.testbk.ackinacki.org --wasmtime-profile "$PROFILE" --key dev.key \
+avm-local-stand network-deploy --network shellnet --wasmtime-profile "$PROFILE" --key dev.key \
   --wasm contract.wasm --acab contract.acab --descriptor contract.descriptor --salt-hex <salt> \
   --init-json '"0x<init bytes>"' --fuel-fee-shells 100000 --package-owner-key pkg.key --quote-address
 ```
@@ -120,6 +120,7 @@ endpoints are:
 
 Each transfer pays a bridge fee of 1 SHELL, 1000000000 in the units of the
 amounts below. Both directions were checked on the current shellnet.
+From AVM 1.2 a transfer from TVM to AVM costs 1.3 SHELL.
 
 ### From AVM to TVM
 

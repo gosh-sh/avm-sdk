@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 avm-contract-sdk = { path = "../../crates/avm-contract-sdk" }
 
 [profile.release]
+overflow-checks = true
 opt-level = "z"
 lto = true
 codegen-units = 1

@@ -3,10 +3,7 @@
 //! Production-owned AVM account metadata and immutable routing views.
 
 mod records;
-#[cfg(feature = "timing")]
-use avm_types::receive_timing::{Clock as ReceiveClock, Context as ReceiveContext};
-
-use records::AccountRecords;
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -17,11 +14,17 @@ use avm_canonical::MultiMapEntry;
 use avm_canonical::MultiMapSnapshot;
 use avm_canonical::MultiMapUpdate;
 use avm_config::ConfigSnapshot;
+#[cfg(feature = "timing")]
+use avm_types::receive_timing::Clock as ReceiveClock;
+#[cfg(feature = "timing")]
+use avm_types::receive_timing::Context as ReceiveContext;
 use avm_types::AccountAddress;
 use avm_types::AccountHash;
 use avm_types::AvmAmount;
 use avm_types::SelectedCodeId;
 use avm_types::ThreadId;
+use imbl::OrdMap;
+use records::AccountRecords;
 
 /// Canonical account metadata committed below one account-address key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,10 +180,9 @@ pub struct AvmStateSnapshot {
 struct RetainedAvmStateSnapshot {
     infos: Arc<AccountRecords<AccountInfo>>,
     funding: Arc<AccountRecords<CommittedFunding>>,
-    /// The keys of the code deploy accounts in `infos`: the node's local list
-    /// of them, kept from the applied blocks and the imported accounts
-    /// (`execution-pipeline.md`).
-    code_deploy: Arc<BTreeSet<[u8; 64]>>,
+    /// The local code deploy list, with the committed body version at each key.
+    /// Successors share unchanged entries so discovery can use the map diff.
+    code_deploy: OrdMap<[u8; 64], AccountHash>,
     commitment: AvmStateCommitment,
     routing_view: AvmRoutingView,
     account_state: AccountStateTree,
@@ -328,7 +330,7 @@ impl
     type Error = StateIndexError;
 
     fn try_from(
-        (infos, funding, mut commitment, routing_view, config): (
+        (infos, funding, commitment, routing_view, config): (
             Vec<AccountInfo>,
             Vec<(AccountAddress, Vec<(u32, AvmAmount)>)>,
             AvmStateCommitment,
@@ -336,6 +338,18 @@ impl
             &ConfigSnapshot,
         ),
     ) -> Result<Self, Self::Error> {
+        Self::from_account_metadata(infos, funding, commitment, routing_view, config)
+    }
+}
+
+impl AvmStateSnapshot {
+    fn from_account_metadata(
+        infos: impl IntoIterator<Item = AccountInfo>,
+        funding: impl IntoIterator<Item = (AccountAddress, Vec<(u32, AvmAmount)>)>,
+        mut commitment: AvmStateCommitment,
+        routing_view: AvmRoutingView,
+        config: &ConfigSnapshot,
+    ) -> Result<Self, StateIndexError> {
         let profile_id = config.config.system.account_state_root_profile_id;
         if !matches!(profile_id, 1 | 2) {
             return Err(StateIndexError::RootUpdateFailed);
@@ -343,13 +357,14 @@ impl
         if routing_view.view_id == [0; 32] {
             return Err(StateIndexError::RoutingViewMissing);
         }
-        let account_count = infos.len();
         let mut by_address = AccountRecords::new();
+        let mut account_count = 0;
         for info in infos {
             validate_account_info(&info)?;
             if by_address.insert(address_key(info.address), info).is_some() {
                 return Err(StateIndexError::DuplicateAccountAddress);
             }
+            account_count += 1;
         }
         let mut by_funding_address = AccountRecords::new();
         for (address, extra) in funding {
@@ -384,14 +399,10 @@ impl
             block_lt: 0,
             block_time: 0,
         };
-        let code_deploy = successor_code_deploy(
-            &Arc::default(),
-            by_address
-                .iter()
-                .filter(|(_, info)| info.flags == CODE_DEPLOY_FLAG)
-                .map(|(key, _)| *key),
-            &by_address,
-        );
+        let code_deploy = by_address
+            .iter()
+            .filter_map(|(key, info)| code_deploy_version(info).map(|hash| (*key, hash)))
+            .collect();
         Ok(Self {
             retained: Arc::new(RetainedAvmStateSnapshot {
                 infos: Arc::new(by_address),
@@ -591,16 +602,12 @@ impl<'a>
             update_infos();
             update_funding();
         }
-        retained.code_deploy = successor_code_deploy(
-            &retained.code_deploy,
-            plan.account_delta
-                .iter()
-                .filter(|update| {
-                    update.next_info.is_some_and(|info| info.flags == CODE_DEPLOY_FLAG)
-                })
-                .map(|update| address_key(update.address)),
-            &retained.infos,
-        );
+        if plan.account_state_root != plan.previous_account_state_root {
+            for update in &plan.account_delta {
+                let version = update.next_info.as_ref().and_then(code_deploy_version);
+                update_code_deploy(&mut retained.code_deploy, address_key(update.address), version);
+            }
+        }
         retained.commitment = commitment;
         retained.account_state = plan.account_state.clone();
         let block_context = RoutingBlockContext {
@@ -611,25 +618,23 @@ impl<'a>
     }
 }
 
-/// The code deploy accounts (flag `0x02`) of a successor: the candidates that
-/// its `infos` still mark, from the parent's list and the keys newly set.
-fn successor_code_deploy(
-    parent: &Arc<BTreeSet<[u8; 64]>>,
-    added: impl IntoIterator<Item = [u8; 64]>,
-    infos: &AccountRecords<AccountInfo>,
-) -> Arc<BTreeSet<[u8; 64]>> {
-    let mut added = added.into_iter().peekable();
-    if parent.is_empty() && added.peek().is_none() {
-        return Arc::clone(parent);
+fn code_deploy_version(info: &AccountInfo) -> Option<AccountHash> {
+    (info.flags == CODE_DEPLOY_FLAG).then_some(info.account_hash)
+}
+
+fn update_code_deploy(
+    deploys: &mut OrdMap<[u8; 64], AccountHash>,
+    key: [u8; 64],
+    version: Option<AccountHash>,
+) {
+    if deploys.get(&key).copied() == version {
+        return;
     }
-    Arc::new(
-        parent
-            .iter()
-            .copied()
-            .chain(added)
-            .filter(|key| infos.get(key).is_some_and(|info| info.flags == CODE_DEPLOY_FLAG))
-            .collect(),
-    )
+    if let Some(hash) = version {
+        deploys.insert(key, hash);
+    } else {
+        deploys.remove(&key);
+    }
 }
 
 // Only validated metadata reaches these ranges. The existing outside-pool
@@ -761,7 +766,12 @@ impl AvmStateSnapshot {
     /// the local list from which a producer writes their records and penalties
     /// without a scan of the state (`execution-pipeline.md`).
     pub fn code_deploy_accounts(&self) -> impl Iterator<Item = &[u8; 64]> + '_ {
-        self.retained.code_deploy.iter()
+        self.retained.code_deploy.keys()
+    }
+
+    /// Process-local deployment account versions for background compile discovery.
+    pub fn code_deploy_account_versions(&self) -> &OrdMap<[u8; 64], AccountHash> {
+        &self.retained.code_deploy
     }
 
     /// Process-local diagnostic identities only; never persisted or hashed.
@@ -825,11 +835,16 @@ impl AvmStateSnapshot {
                 block_time: 0,
             };
             let infos = self.retained.infos.import_ranges(&source.retained.infos, ranges);
-            let code_deploy = successor_code_deploy(
-                &self.retained.code_deploy,
-                source.retained.code_deploy.iter().copied(),
-                &infos,
-            );
+            let mut code_deploy = self.retained.code_deploy.clone();
+            for (lower, upper) in ranges {
+                use std::ops::Bound::Excluded;
+                use std::ops::Bound::Included;
+                use std::ops::Bound::Unbounded;
+                let bounds = (Included(*lower), upper.map_or(Unbounded, Excluded));
+                for (&key, &hash) in source.retained.code_deploy.range(bounds) {
+                    code_deploy.insert(key, hash);
+                }
+            }
             Ok(Self {
                 retained: Arc::new(RetainedAvmStateSnapshot {
                     infos: Arc::new(infos),
@@ -930,7 +945,14 @@ impl AvmStateSnapshot {
             block_time: 0,
         };
         let infos = self.retained.infos.retain_ranges(ranges);
-        let code_deploy = successor_code_deploy(&self.retained.code_deploy, [], &infos);
+        let mut code_deploy = self.retained.code_deploy.clone();
+        if account_state.entry_count() != self.retained.account_state.entry_count() {
+            for key in self.retained.code_deploy.keys() {
+                if infos.get(key).is_none() {
+                    code_deploy.remove(key);
+                }
+            }
+        }
         Ok(Self {
             retained: Arc::new(RetainedAvmStateSnapshot {
                 infos: Arc::new(infos),
@@ -1226,8 +1248,8 @@ struct ReceivedAccountTables {
     funding_cursor: records::ReceivedEditCursor<CommittedFunding>,
     infos_changed: bool,
     funding_changed: bool,
-    /// Keys set as code deploy accounts by this apply.
-    code_deploy_added: Vec<[u8; 64]>,
+    /// Changes to the committed body versions of code deploy accounts.
+    code_deploy_updates: Vec<([u8; 64], Option<AccountHash>)>,
     order_error: Option<(usize, StateIndexError)>,
     root_error: Option<(usize, StateIndexError)>,
     address_error: Option<(usize, StateIndexError)>,
@@ -1251,7 +1273,7 @@ impl ReceivedAccountTables {
             funding_cursor: Default::default(),
             infos_changed: false,
             funding_changed: false,
-            code_deploy_added: Vec::new(),
+            code_deploy_updates: Vec::new(),
             order_error: None,
             root_error: None,
             address_error: None,
@@ -1272,7 +1294,7 @@ impl ReceivedAccountTables {
             funding_cursor: Default::default(),
             infos_changed: false,
             funding_changed: false,
-            code_deploy_added: Vec::new(),
+            code_deploy_updates: Vec::new(),
             order_error: None,
             root_error: None,
             address_error: None,
@@ -1296,7 +1318,7 @@ impl ReceivedAccountTables {
         self.funding_cursor = Default::default();
         self.infos_changed |= right.infos_changed;
         self.funding_changed |= right.funding_changed;
-        self.code_deploy_added.extend(right.code_deploy_added);
+        self.code_deploy_updates.extend(right.code_deploy_updates);
         for (target, source) in [
             (&mut self.order_error, right.order_error),
             (&mut self.root_error, right.root_error),
@@ -1337,6 +1359,7 @@ impl ReceivedAccountTables {
         }
         let mut transition_error = None;
         let mut infos_changed = false;
+        let mut code_deploy_update = None;
         self.infos.update_received(&mut self.infos_cursor, key, |previous| {
             let validate = || {
                 match op {
@@ -1368,13 +1391,17 @@ impl ReceivedAccountTables {
                 return None;
             }
             infos_changed = true;
+            let version = next.as_ref().and_then(code_deploy_version);
+            if previous.and_then(code_deploy_version) != version {
+                code_deploy_update = Some(version);
+            }
             if let Some(info) = &next {
                 write_account_info_leaf(info, leaf);
             }
             Some(next)
         });
-        if next.is_some_and(|info| info.flags == CODE_DEPLOY_FLAG) {
-            self.code_deploy_added.push(key);
+        if let Some(version) = code_deploy_update {
+            self.code_deploy_updates.push((key, version));
         }
         if let Some(error) = transition_error {
             first_received_error(&mut self.transition_error, ordinal, error);
@@ -1472,11 +1499,9 @@ impl ReceivedAccountState {
         if self.tables.infos_changed {
             retained.infos = Arc::new(self.tables.infos);
         }
-        retained.code_deploy = successor_code_deploy(
-            &retained.code_deploy,
-            self.tables.code_deploy_added,
-            &retained.infos,
-        );
+        for (key, version) in self.tables.code_deploy_updates {
+            update_code_deploy(&mut retained.code_deploy, key, version);
+        }
         if self.tables.funding_changed {
             retained.funding = Arc::new(self.tables.funding);
         }
@@ -1488,6 +1513,113 @@ impl ReceivedAccountState {
         };
         Ok(AvmStateSnapshot { retained: Arc::new(retained), block_context })
     }
+}
+
+/// A complete authenticated checkpoint replaces the old key set. Reuse
+/// unchanged pages and commitment subtrees from a compatible live index.
+pub fn restore_checkpoint_accounts<E: From<StateIndexError>>(
+    previous: Option<&AvmStateSnapshot>,
+    records: impl Iterator<Item = Result<(AccountInfo, Vec<(u32, AvmAmount)>), E>>,
+    expected: AvmStateCommitment,
+    routing_view: AvmRoutingView,
+    config: &ConfigSnapshot,
+) -> Result<AvmStateSnapshot, E> {
+    let empty;
+    let previous = if let Some(previous) = previous {
+        previous
+    } else {
+        empty = AvmStateSnapshot::try_from((
+            Vec::new(),
+            AvmStateCommitment::default(),
+            routing_view.clone(),
+            config,
+        ))?;
+        &empty
+    };
+    let previous = &previous.retained;
+    if previous.account_state.profile_id() != config.config.system.account_state_root_profile_id {
+        return Err(StateIndexError::RootUpdateFailed.into());
+    }
+    if routing_view.view_id == [0; 32] {
+        return Err(StateIndexError::RoutingViewMissing.into());
+    }
+    let mut infos = previous.infos.as_ref().clone();
+    let mut funding = previous.funding.as_ref().clone();
+    let mut code_deploy = previous.code_deploy.clone();
+    let mut root = previous.account_state.edit()?;
+    let mut old_infos = previous.infos.iter().peekable();
+    let mut old_funding = previous.funding.iter().peekable();
+    let mut info_cursor = records::ReceivedEditCursor::default();
+    let mut funding_cursor = records::ReceivedEditCursor::default();
+    for record in records {
+        let (info, extra) = record?;
+        validate_account_info(&info)?;
+        let key = address_key(info.address);
+        while let Some((old, _)) = old_infos.next_if(|(old, _)| **old < key) {
+            infos.update_received_with_capacity(&mut info_cursor, *old, |_, _| 0, |_| Some(None));
+            code_deploy.remove(old);
+            root.push(*old, Some(None))?;
+        }
+        let same = old_infos.next_if(|(old, _)| **old == key).is_some_and(|(_, old)| *old == info);
+        let mut leaf = [0; ACCOUNT_INFO_LEAF_LEN_WITH_SELECTED_CODE_ID];
+        root.push(key, (!same).then(|| Some(encode_account_info_leaf(&info, &mut leaf))))?;
+        if !same {
+            update_code_deploy(&mut code_deploy, key, code_deploy_version(&info));
+            // A sparse edit reuses its unchanged prefix and suffix. Reserve
+            // one record and let consecutive edits fill the new page.
+            infos.update_received_with_capacity(
+                &mut info_cursor,
+                key,
+                |_, _| 1,
+                |_| Some(Some(info)),
+            );
+        }
+
+        if extra.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(StateIndexError::InvalidAccountInfoLeaf.into());
+        }
+        while let Some((old, _)) = old_funding.next_if(|(old, _)| **old < key) {
+            funding.update_received(&mut funding_cursor, *old, |_| Some(None));
+        }
+        let same_funding =
+            old_funding.next_if(|(old, _)| **old == key).is_some_and(|(_, old)| old.extra == extra);
+        if !same_funding {
+            funding.update_received(&mut funding_cursor, key, |_| {
+                Some(Some(CommittedFunding { extra }))
+            });
+        }
+    }
+    for (old, _) in old_infos {
+        infos.update_received_with_capacity(&mut info_cursor, *old, |_, _| 0, |_| Some(None));
+        code_deploy.remove(old);
+        root.push(*old, Some(None))?;
+    }
+    for (old, _) in old_funding {
+        funding.update_received(&mut funding_cursor, *old, |_| Some(None));
+    }
+    infos.finish_received(&mut info_cursor);
+    funding.finish_received(&mut funding_cursor);
+    let account_state = root.finish()?;
+    if expected.account_state_root != account_state.root() {
+        return Err(StateIndexError::PlanRootMismatch.into());
+    }
+    let block_context = RoutingBlockContext {
+        thread_id: routing_view.current_thread_id,
+        parent_state_id: expected.account_state_root,
+        block_lt: 0,
+        block_time: 0,
+    };
+    Ok(AvmStateSnapshot {
+        retained: Arc::new(RetainedAvmStateSnapshot {
+            infos: Arc::new(infos),
+            funding: Arc::new(funding),
+            code_deploy,
+            commitment: expected,
+            routing_view,
+            account_state,
+        }),
+        block_context,
+    })
 }
 
 /// Encodes an already admitted `AccountInfo` into caller-owned scratch and
@@ -1947,7 +2079,8 @@ fn validate_frozen_transition(
 /// (`addressing-and-account-state.md`).
 const CODE_DEPLOY_FLAG: u32 = 0x02;
 
-fn validate_account_info(info: &AccountInfo) -> Result<(), StateIndexError> {
+/// Check the leaf invariants before hashing a received checkpoint record.
+pub fn validate_account_info(info: &AccountInfo) -> Result<(), StateIndexError> {
     validate_address(info.address)?;
     // Bit 0x01 Frozen or 0x02 CodeDeploy, at most one set, and a code deploy
     // account has no selected code (`addressing-and-account-state.md`).
@@ -2788,7 +2921,8 @@ mod tests {
     // Independent fresh rebuild of canonical-encoding.md's Compact V1 preimages.
     // This oracle never uses the retained tree, its cached hashes, or its updates.
     fn reference_compact_account_root(entries: &[MultiMapEntry<'_>], depth: u16) -> [u8; 32] {
-        use avm_canonical::{hash_domain, HashDomain};
+        use avm_canonical::hash_domain;
+        use avm_canonical::HashDomain;
         let mut payload = 64u16.to_le_bytes().to_vec();
         if entries.is_empty() {
             assert_eq!(depth, 0);
@@ -3315,6 +3449,91 @@ mod tests {
                 "profile {profile}"
             );
         }
+    }
+
+    /// The operation of an update agrees with the `Frozen` bit of the parent and
+    /// with the one of the next record, in a produced and in a received block
+    /// (avm-block.md, AccountUpdates). The table has every operation, every
+    /// parent (absent, active, frozen, code deploy) and every next value of the
+    /// flags. A `Set` that makes a frozen record at an absent address is no
+    /// freeze and is not in the table.
+    #[test]
+    fn every_operation_agrees_with_both_frozen_bits() {
+        use AccountInfoOp::Delete;
+        use AccountInfoOp::Freeze;
+        use AccountInfoOp::Set;
+        use AccountInfoOp::Unfreeze;
+        let record = |flags: u32, step: u8| {
+            let mut info = fixture_account_info(1, flags != CODE_DEPLOY_FLAG);
+            info.flags = flags;
+            info.last_trans_lt += u64::from(step);
+            info.account_hash[0] ^= step;
+            info
+        };
+        let mut accepted = 0;
+        for profile in [1, 2] {
+            for previous in [None, Some(0), Some(1), Some(2)] {
+                let parent = AvmStateSnapshot::try_from((
+                    previous.map(|flags| record(flags, 0)).into_iter().collect::<Vec<_>>(),
+                    Vec::new(),
+                    AvmStateCommitment::default(),
+                    AvmRoutingView::from(([0x71; 32], [0x72; 34], 1, vec![])),
+                    &fixture_config(profile),
+                ))
+                .unwrap();
+                for (op, flags) in [Set, Delete, Freeze, Unfreeze]
+                    .into_iter()
+                    .flat_map(|op| [0, 1, 2].map(|flags| (op, flags)))
+                {
+                    let next_frozen = flags == 1;
+                    if op == Set && previous.is_none() && next_frozen {
+                        continue;
+                    }
+                    let agrees = match op {
+                        Set => previous != Some(1) && !next_frozen,
+                        Delete => previous.is_some_and(|flags| flags != 1),
+                        Freeze => previous.is_some_and(|flags| flags != 1) && next_frozen,
+                        Unfreeze => previous == Some(1) && !next_frozen,
+                    };
+                    let info = record(flags, 1);
+                    let planned = plan_state_updates(
+                        &[fixture_dirty(info, op)],
+                        [0xa1; 32],
+                        [0xa2; 32],
+                        &parent,
+                    );
+                    let next = (op != Delete).then_some(info);
+                    let mut infos = parent.retained.infos.as_ref().clone();
+                    match next {
+                        Some(next) => infos.insert(address_key(info.address), next),
+                        None => infos.remove(&address_key(info.address)),
+                    };
+                    let received = apply_account_state_updates(
+                        parent.clone(),
+                        [Ok::<_, StateIndexError>((info.address, op, next, None))].into_iter(),
+                        AvmStateCommitment {
+                            account_state_root: reference_account_state_root_for_profile(
+                                &infos, profile,
+                            ),
+                            code_registry_root: [0xa1; 32],
+                            internal_event_ring_root: [0xa2; 32],
+                        },
+                    );
+                    let expected = if agrees {
+                        Ok(())
+                    } else {
+                        Err(StateIndexError::InvalidAccountTransition)
+                    };
+                    let case = format!("profile {profile}, {previous:?} to {flags}, {op:?}");
+                    assert_eq!(planned.map(drop), expected, "planned, {case}");
+                    assert_eq!(received.map(drop), expected, "received, {case}");
+                    accepted += usize::from(agrees);
+                }
+            }
+        }
+        // Per profile: 6 sets, 6 deletes (the next flags do not matter), 2 freezes
+        // and 2 unfreezes.
+        assert_eq!(accepted, 32);
     }
 
     #[test]
@@ -4610,7 +4829,8 @@ mod tests {
     }
 
     fn indexed_received_install_preserves_profile_parent_and_errors(profile_id: u32) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         let parent = fixture_lookup_snapshot_for_profile(12, profile_id);
         let before = parent.clone();
         let dirty = mixed_dirty_accounts();
@@ -4673,7 +4893,8 @@ mod tests {
 
     #[test]
     fn partition_boundaries_keep_non_send_workers_and_first_input_error() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         for profile in [1, 2] {
             let parent = fixture_active_snapshot(96, profile);
             let before = parent.clone();
@@ -4746,7 +4967,8 @@ mod tests {
             return;
         }
 
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::atomic::Ordering;
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(WORKERS)
             .stack_size(2 * 1024 * 1024)

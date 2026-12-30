@@ -1,6 +1,6 @@
 # Runtime limits, rent and deployment identity
 
-These are the **SDK 0.7.7 local stand** settings. Its FUEL caps match
+These are the **SDK 0.8.0 local stand** settings. Its FUEL caps match
 shellnet. Obtain the active network configuration before estimating
 production costs or capacity.
 
@@ -157,7 +157,7 @@ alone as rent debt. No mainnet rent price or grace period is asserted here.
 
 ## Deterministic addresses
 
-For an ordinary/UI account, with exact byte strings and little-endian lengths:
+For an ordinary account, `ui_name` is empty. With little-endian lengths:
 
 ```text
 init_data_hash = blake3(canonical_init_data)
@@ -176,7 +176,9 @@ DApp. A deploy to any other `dapp_id` is refused.
 The package identity derives from its first code:
 `package_id = blake3(b"AVM_CODE_PACKAGE" || blake3(first_wasm_bytes))`.
 A later selected code version does not change the package identity or address.
-DNS NameContract reservations have a separate system rule; this formula must
+Only the DNS root deploys a NameContract. Its account id is
+`blake3(b"AVM_NAME_CONTRACT_ID" || package_id || blake3(b"AVM_UI_NAME" || ui_name))`.
+The ordinary account formula must
 not be used for them.
 
 Use `deploy --quote-address` with the exact intended deploy arguments, fund that

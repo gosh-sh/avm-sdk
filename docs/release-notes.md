@@ -1,3 +1,162 @@
+# AVM SDK 0.8.0 (prerelease 0.8.0-pre.1)
+
+## This is a prerelease
+
+- `scripts/install.sh` without a tag still installs the latest full release.
+  To install this prerelease, pass its tag from the release page; see
+  [Getting Started](getting-started.md#prerequisites).
+- **Shellnet does not run the AVM 1.2 rules yet.** Contracts that
+  [close themselves](self-destruct.md) need AVM 1.2, and contracts that send
+  themselves a [deferred message](deferred-messages.md) need AVM 1.1 or later.
+  Neither works on Shellnet until its update to AVM 1.2. Fees in units of
+  1,000,000,000 per SHELL also begin with AVM 1.2.
+- Test these functions on the local stand. Pass `--avm-version 1.2` on every
+  command to close a contract or to use the AVM 1.2 fee scale.
+
+## Action required: measure your contracts again
+
+- **An integer overflow stops the call.** `avm-contract-build` compiles every
+  contract and its dependencies with overflow checks. An addition,
+  subtraction, multiplication or negation whose result does not fit its type
+  ends the call with status 30 instead of giving a wrong number.
+  `overflow-checks = false` in a `Cargo.toml` has no effect. Code that wraps on
+  purpose uses `wrapping_*`; `as` still cuts a number silently. See
+  [arithmetic](concepts.md#arithmetic).
+- **A deployment build refuses an old memory measurement.** `avm-memory.json`
+  has the new field `module_bytes`, the size of the largest tested module. A
+  build with a larger module, or with a file without the field, stops and
+  writes no artifacts. Earlier such a contract was built, and its deploy could
+  fail with status 43 and still cost its fee. Contracts with all three explicit
+  settings in `avm-contract.toml` are not affected.
+- **What to do:** run this once for each contract with an `avm-memory.json`, then
+  build and test it:
+
+  ```bash
+  python3 "$AVM_SDK_HOME/current/scripts/tests/collect_contract_tests.py" \
+    --contract "$PWD" --builder "$AVM_CONTRACT_BUILD" \
+    --stand "$AVM_LOCAL_STAND" --profile "$AVM_WASMTIME_PROFILE" \
+    --output "$CAPTURE_DIR" --measurement "$MEASUREMENT_DIR" -- bash scripts/test.sh
+  ```
+
+  See [when the module grows](contract-memory.md#when-the-module-grows). For local
+  tests `--for-testing` builds without a measurement.
+- A rebuilt contract has another code hash. A contract that names the code hash
+  of another contract needs the new one. Contracts that are deployed already
+  keep their code and do not change.
+
+## Closing a contract
+
+- With AVM 1.2 and the `self-destruct` feature, a contract can [close its account](self-destruct.md) and send its remaining balances to one beneficiary.
+
+## New: long work in slices
+
+- A contract can send itself a **deferred message**, which executes in a later
+  block than the one that sends it. Work that is too long for one call goes on
+  block by block, and the account serves its other messages in between. Enable
+  the feature `deferred-self` of `avm-contract-sdk`; see
+  [long work in slices](deferred-messages.md) and the example
+  `contract-deferred-slices`. The network needs AVM 1.1 or later.
+
+## New: the SDK finds the nodes and Block Managers
+
+- Name the network instead of an address: `--network shellnet` in
+  `network-call`, `network-deploy` and `network-status`. The SDK lists the nodes
+  for sends and the Block Managers for reads. An address given with
+  `--endpoint` or `--bm-endpoint` replaces them. `--network mainnet` has Block
+  Managers but no nodes yet: a send needs `--endpoint`.
+- `--endpoint` takes several nodes, separated by commas. When one fails, the
+  next one gets the same signed message, which executes at most once. If one of
+  them may have taken the message, a later refusal is reported as `unknown`; see
+  [several nodes](network.md#several-nodes).
+- `network-deploy --network` confirms the deploy with the Block Managers of the
+  network. A message goes without a token. When a node of the network requires a
+  token or a ticket, the SDK gets it from these Block Managers and sends the same
+  signed message again. With `--endpoint`, only `--bm-endpoint` gives one.
+- A Block Manager of a network, or one of several, is asked for
+  `GET /v2/readiness` before a read or a token. One whose blocks are old is not
+  used; when none is ready, the error names each one with its answer, where
+  `diff` is the age of its last block in milliseconds.
+- With several nodes, the next one is also asked after `403`, `404`,
+  `RATE_EXCEEDED` or `TOO_MANY_LARGE_REQUESTS`, or when a node names no producer.
+- The [shellnet guide](shellnet.md) and the wallet quickstart use
+  `--network shellnet`.
+- `avm_network_client` has `network_endpoints` and `bm_request`; its other
+  functions take lists as well. See
+  [reads from several Block Managers](host-libraries.md#read-from-several-block-managers).
+- A connection that is not open after 15 seconds is a failure, also over
+  `http://`. Earlier the command waited as long as the system does.
+
+## Other changes
+
+- The local stand uses Wasmtime 48.0.12 and the AVM 1.1 fee scale. Check
+  the network rules before funding a deploy. Under **AVM 1.2**, one SHELL
+  is 1,000,000,000 base units. A reserve of 100,000 on the stand buys the
+  same FUEL as 100,000,000,000,000 base units on 1.2. Update fee fields and
+  funding amounts together. Transferred balances keep their units. See
+  [FUEL and SHELL](fuel-and-fees.md#fee-units).
+- For a new name package such as the DNS package, use `network-deploy`
+  with `--no-package-owner` if it has no package owner. The DNS root
+  creates the name accounts. See [deploy options](cli-reference.md#network-client).
+- On networks that require a ticket, pass `--bm-endpoint` to `network-call`
+  or `network-deploy`. You can give several Block Manager URLs separated by
+  commas. See [network access](network.md#block-manager-attribution).
+- From AVM 1.2 a transfer from TVM to AVM costs 1.3 SHELL.
+- A message whose outcome no node named has the new status `unknown`. Earlier
+  the network commands and `avm_network_client` reported it as `failed`,
+  although a block could have executed it: a node answers `404` for a message
+  that it forgot, for example after a restart. `failed` is now only an outcome
+  that a node named. Read the destination account before you send a new
+  message; the outcome's `advice` field and
+  [when the status is `unknown`](statuses-and-errors.md#when-the-status-is-unknown)
+  say how.
+- `network-call`, `network-deploy` and `network-status` exit with status 3 for
+  `unknown`. The exit statuses 0 and 2 keep their meaning.
+- After the node accepts a message, a `404`, another HTTP error or a lost
+  connection of a status read no longer ends the wait. The commands and
+  `avm_network_client::submit_external` ask again every 0.5 seconds until 10
+  seconds after `expire_at`.
+- When the connection breaks while the message itself is sent, the error says
+  that the outcome of the message is not known. With `--bm-endpoint` this case
+  was reported as `refused`; it is an error now.
+- An answer to the message that is neither a receipt nor a refusal which a node
+  names is `unknown` instead of `refused`, for example `502` or `504` of a
+  gateway, which can have passed the message on, or a reply that ends early.
+- `network-call --until queued` returns when a node has accepted the message;
+  read the outcome later with `network-status`. See the
+  [CLI reference](cli-reference.md#network-client).
+- The network commands and `avm_network_client` send the same bytes again
+  after `TOO_MANY_LARGE_REQUESTS`, `REQUEST_BODY_TIMEOUT`, `SESSION_UNKNOWN` or
+  `RATE_EXCEEDED`. They wait for the delay the node gives in `retry after N ms`
+  or double the pause from 0.5 to 8 seconds, stopping at `expire_at`.
+- The host client reports `TICKET_REQUIRED`, `INVALID_TICKET`, `TICKET_REFUSED`
+  and `TICKET_MISMATCH` as `refused`. Use the network commands with
+  `--bm-endpoint` on a network that requires a ticket.
+- `--bm-endpoint` works with a node that has an `https://` URL. Earlier the
+  installed command dropped the option without a message: the external message
+  got no Block Manager attribution and a deploy was not confirmed.
+- `examples/bounty-escrow/scripts/check.sh` builds the wallet that it deploys.
+  Earlier it failed in a freshly unpacked SDK unless the wallet example had been
+  built before.
+- The host libraries read AVM 1.0, 1.1 and 1.2 blocks. Choose the
+  [fee unit and balance rules](host-libraries.md) before taking a snapshot.
+
+## Compatibility
+
+- **A local stand state of an earlier SDK does not open:** the profile changed.
+  Run `avm-local-stand init` with a new `--state` path and the profile of this
+  SDK, then fund, deploy and set up the contracts again as in
+  [Getting Started](getting-started.md#initialize-the-stand).
+- A script that treats every status except `consumed` as "not executed" must
+  handle `unknown` and exit status 3. `network-status` of a message that the
+  node does not know now gives `unknown` instead of `failed`.
+- `avm_network_client` keeps its function signatures. `submit_external` and
+  `submit_external_through` return `Ok` with `unknown` where a lost status read
+  returned `Err`, and can wait until 10 seconds after `expire_at` where a `404`
+  ended the call at once.
+- The bundled profile's `memory_page_price`, `memory_class_maxima_bytes`,
+  `signals_based_traps` and `pooling_linear_memory_keep_resident` remain
+  provisional development values. Changing them changes the profile identity.
+
 # AVM SDK 0.7.7
 
 - Get NACKL, SHELL and USDC on shellnet from the ECC minter: anyone calls its

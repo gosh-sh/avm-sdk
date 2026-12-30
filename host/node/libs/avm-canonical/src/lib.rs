@@ -6,9 +6,14 @@ use core::cmp::Ordering;
 use std::sync::OnceLock;
 
 mod profile;
+mod sorted_account_root;
+pub use sorted_account_root::SortedAccountRoot;
 mod retained;
 pub use retained::ranges as retained_ranges;
-pub use retained::{AccountMapEdit, CompactMultiMapSnapshot, MultiMapProof, MultiMapSnapshot};
+pub use retained::AccountMapEdit;
+pub use retained::CompactMultiMapSnapshot;
+pub use retained::MultiMapProof;
+pub use retained::MultiMapSnapshot;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiagRecord<'a> {

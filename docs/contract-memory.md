@@ -3,7 +3,8 @@
 A deployment build reads `avm-memory.json` next to `avm-contract.toml`. Commit
 this project file with your source. It records the stack and ABI arena required
 by the contract's own tests, their peak linear memory, test count and tested
-WASM hashes. No fixed stack, arena or linear-memory default is used for deployment.
+WASM hashes, and in `module_bytes` the size of the largest tested module.
+No fixed stack, arena or linear-memory default is used for deployment.
 Missing measurements require explicit settings or a complete test measurement.
 
 The stack is the smallest passing size on a **16-byte ABI alignment** grid.
@@ -17,7 +18,33 @@ extra initial heap page. The total memory maximum is the larger of initial
 memory and the test peak, rounded up to a **64-KiB WASM page**. Stack and arena
 are not rounded to memory pages.
 
+## When the module grows
+
+The input of `init` carries the module itself, so a larger module needs a larger
+arena. With an arena that was measured for a smaller module `init` can have no
+room for its output: the deploy fails with status 43 and still costs its fee. A
+deployment build therefore stops, and writes no artifacts, when the module is
+larger than `module_bytes` or when the file has no `module_bytes` because an
+SDK before this field wrote it. Measure again with one command; it runs your
+tests, selects the resources and replaces `avm-memory.json`:
+
+```bash
+python3 "$AVM_SDK_HOME/current/scripts/tests/collect_contract_tests.py" \
+  --contract "$PWD" --builder "$AVM_CONTRACT_BUILD" \
+  --stand "$AVM_LOCAL_STAND" --profile "$AVM_WASMTIME_PROFILE" \
+  --output "$CAPTURE_DIR" --measurement "$MEASUREMENT_DIR" -- bash scripts/test.sh
+```
+
+The two directories must be new and outside the project. While you change the
+contract, build with `--for-testing`, which needs no measurement, and measure
+before the deployment build. A contract with all three
+[explicit settings](#explicit-settings) is not checked: its `arena_bytes` must
+hold the module, the other `init` input and the output.
+
 ## Measure your contract's complete tests
+
+The command above does both steps below. Use them separately to look at the
+captured tests before the selection.
 
 The capture wrapper runs your existing test command, preserving its assertions
 and outcomes. That command must build and execute the contract through
@@ -122,7 +149,8 @@ disposable state because actual VM outcomes and state changes are preserved.
 ## Bundled examples
 
 The 18 contracts without explicit stack and arena settings retain their own
-measured project file; `signature-verifier` sets both explicitly. Run
+measured project file. The vault, deferred slices and
+signature verifier examples set both explicitly. Run
 `scripts/tests/measure_example_memory.py --collect-only` with its required tool
 and output arguments, then select resources with `measure_contract_resources.py`.
 Run the full collector again with `--collect-only --deployment` to check the

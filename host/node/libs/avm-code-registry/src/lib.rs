@@ -5,6 +5,7 @@
 use core::cmp::Ordering;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use avm_canonical::compact_multi_map_apply;
@@ -610,7 +611,8 @@ pub fn is_code_blob_committed(
 ) -> Result<bool, CodeRegistryError> {
     const FUNCTION: &str = "avm-code-registry.is_code_blob_committed";
     record_boundary(FUNCTION, Some(code_hash));
-    let result = is_code_blob_committed_inner(code_hash, snapshot);
+    let key = RegistryKey { map_id: BLOB_USAGE_MAP_ID, logical_key: code_hash };
+    let result = code_usage(snapshot, key).map(|count| count.is_some());
     record_result(FUNCTION, &result, Some(code_hash));
     result
 }
@@ -630,22 +632,15 @@ pub fn parse_code_descriptor<'a>(
     result
 }
 
-fn is_code_blob_committed_inner(
-    code_hash: CodeHash,
+/// Live account count for a requested selection or blob usage record.
+pub fn code_usage(
     snapshot: &CodeRegistrySnapshot<'_>,
-) -> Result<bool, CodeRegistryError> {
-    let key = RegistryKey { map_id: BLOB_USAGE_MAP_ID, logical_key: code_hash };
-    if snapshot.requested_keys.binary_search(&key).is_err() {
-        return Err(CodeRegistryError::MissingRecord);
+    key: RegistryKey,
+) -> Result<Option<u64>, CodeRegistryError> {
+    if !matches!(key.map_id, SELECTION_USAGE_MAP_ID | BLOB_USAGE_MAP_ID) {
+        return Err(CodeRegistryError::UnexpectedRecord);
     }
-    if snapshot.previous_root == empty_registry_root()? {
-        return Ok(false);
-    }
-    match verified_registry_value(snapshot, key)? {
-        None => Ok(false),
-        Some(record) if record.len() == 40 && read_array::<32>(record, 0)? == code_hash => Ok(true),
-        Some(_) => Err(CodeRegistryError::CorruptRegistry),
-    }
+    requested_value(snapshot, key)?.map(|record| usage_count(key.logical_key, record)).transpose()
 }
 
 /// The plan of `delta` over `snapshot`. Unless `stamp` is the zero stamp, it
@@ -1397,8 +1392,15 @@ fn apply_code_registry_delta_inner<'a>(
             _ => {}
         }
     }
-    // The changes of several accounts, or owner operations beside them.
-    if !delta.updates.is_empty() && !is_single_publication(delta) {
+    // The changes of several accounts, owner operations beside them, a new
+    // package over a code blob that the parent Library already holds, or a
+    // selection without ABI metadata.
+    let single = is_single_publication(delta);
+    let short = single && (creates_package_without_blob(delta) || creates_no_abi_index(delta));
+    if config.config.legacy_balance_rules && short {
+        return Err(CodeRegistryError::UnexpectedRecord);
+    }
+    if !delta.updates.is_empty() && (!single || short) {
         return apply_combined_delta(delta, snapshot, code_blobs, stamp, config);
     }
     if (4..=6).contains(&delta.updates.len())
@@ -1677,8 +1679,6 @@ fn apply_existing_package_publication<'a>(
     {
         return Err(CodeRegistryError::CorruptRegistry);
     }
-    let active_delta = publication_active_delta(selection, selection_usage, blob_usage)?;
-    let live_account_count = next_usage_count(0, active_delta)?;
 
     let mut code_blob_writes = Vec::new();
     match (existing_blob_count, code_blob) {
@@ -1705,6 +1705,8 @@ fn apply_existing_package_publication<'a>(
         (Some(_), None) => {}
     }
 
+    let active_delta = publication_active_delta(selection, selection_usage, blob_usage)?;
+    let live_account_count = next_usage_count(0, active_delta)?;
     let next_blob_count = next_usage_count(existing_blob_count.unwrap_or(0), active_delta)?;
     let blob_usage_update = match existing_blob_usage {
         Some(current) => RegistryLeafUpdate {
@@ -2046,6 +2048,37 @@ fn apply_usage_delta_only<'a>(
             _ => return Err(CodeRegistryError::UnexpectedRecord),
         }
     }
+    // Phase 4 of "Error Precedence" (modules/avm-code-registry.md): the
+    // records of every usage. Content (5) and usage (6) follow for all.
+    let mut selection_code_hashes = Vec::with_capacity(selection_deltas.len());
+    for usage in &selection_deltas {
+        selection_code_hashes.push(resolve_selection_inner(usage.logical_key, snapshot)?.code_hash);
+    }
+    let mut usage_records = Vec::with_capacity(delta.updates.len());
+    for (map_id, usage) in selection_deltas
+        .iter()
+        .map(|usage| (SELECTION_USAGE_MAP_ID, usage))
+        .chain(blob_deltas.iter().map(|usage| (BLOB_USAGE_MAP_ID, usage)))
+    {
+        let key = RegistryKey { map_id, logical_key: usage.logical_key };
+        let current = requested_value(snapshot, key)?.ok_or(CodeRegistryError::MissingRecord)?;
+        usage_records.push((key, usage, current, usage_count(usage.logical_key, current)?));
+    }
+
+    let mut code_blob_writes = Vec::new();
+    if let Some(code_blob) = code_blob {
+        let (.., count) = usage_records
+            .iter()
+            .find(|(key, ..)| {
+                key.map_id == BLOB_USAGE_MAP_ID && key.logical_key == code_blob.code_hash
+            })
+            .ok_or(CodeRegistryError::MissingRecord)?;
+        if *count != 0 {
+            return Err(CodeRegistryError::UnexpectedRecord);
+        }
+        code_blob_writes.push(verified_code_blob_write(code_blob, code_blobs)?);
+    }
+
     if selection_deltas.is_empty()
         || selection_deltas
             .iter()
@@ -2054,27 +2087,12 @@ fn apply_usage_delta_only<'a>(
     {
         return Err(CodeRegistryError::CorruptRegistry);
     }
-
     let mut selection_groups = BTreeMap::<CodeHash, (i64, i64)>::new();
-    for selection_delta in &selection_deltas {
-        let selection = resolve_selection_inner(selection_delta.logical_key, snapshot)?;
-        let aggregate = selection_groups.entry(selection.code_hash).or_insert((0, 0));
-        aggregate.0 = aggregate.0.checked_add(selection_delta.active_delta).ok_or(
-            if selection_delta.active_delta.is_negative() {
-                CodeRegistryError::RefcountUnderflow
-            } else {
-                CodeRegistryError::RefcountOverflow
-            },
-        )?;
-        aggregate.1 = aggregate.1.checked_add(selection_delta.frozen_delta).ok_or(
-            if selection_delta.frozen_delta.is_negative() {
-                CodeRegistryError::RefcountUnderflow
-            } else {
-                CodeRegistryError::RefcountOverflow
-            },
-        )?;
+    for (usage, code_hash) in selection_deltas.iter().zip(selection_code_hashes) {
+        let aggregate = selection_groups.entry(code_hash).or_insert((0, 0));
+        aggregate.0 = checked_usage_sum(aggregate.0, usage.active_delta)?;
+        aggregate.1 = checked_usage_sum(aggregate.1, usage.frozen_delta)?;
     }
-
     let mut blob_groups = BTreeMap::new();
     for blob_delta in &blob_deltas {
         if blob_groups.insert(blob_delta.logical_key, *blob_delta).is_some() {
@@ -2096,69 +2114,18 @@ fn apply_usage_delta_only<'a>(
     if !blob_groups.is_empty() {
         return Err(CodeRegistryError::CorruptRegistry);
     }
+    if code_blob.is_some_and(|code_blob| {
+        blob_deltas.iter().any(|usage| {
+            usage.logical_key == code_blob.code_hash
+                && (usage.active_delta <= 0 || usage.frozen_delta != 0)
+        })
+    }) {
+        return Err(CodeRegistryError::CorruptRegistry);
+    }
 
-    let code_blob_writes = match code_blob {
-        Some(code_blob) => {
-            let blob_delta = blob_deltas
-                .iter()
-                .find(|delta| delta.logical_key == code_blob.code_hash)
-                .ok_or(CodeRegistryError::MissingRecord)?;
-            if blob_delta.active_delta <= 0 || blob_delta.frozen_delta != 0 {
-                return Err(CodeRegistryError::CorruptRegistry);
-            }
-            let key = RegistryKey { map_id: BLOB_USAGE_MAP_ID, logical_key: code_blob.code_hash };
-            if snapshot.requested_keys.binary_search(&key).is_err() {
-                return Err(CodeRegistryError::MissingRecord);
-            }
-            let current =
-                verified_registry_value(snapshot, key)?.ok_or(CodeRegistryError::MissingRecord)?;
-            if current.len() != 40
-                || read_array::<32>(current, 0)? != code_blob.code_hash
-                || u64::from_le_bytes(read_array::<8>(current, 32)?) != 0
-            {
-                return Err(CodeRegistryError::UnexpectedRecord);
-            }
-            if blake3_digest(code_blob.wasm_bytes) != code_blob.code_hash {
-                return Err(CodeRegistryError::ContentHashMismatch);
-            }
-            let verified_wasm = lookup_blob_without_diagnostics(code_blobs, code_blob.code_hash)
-                .ok_or(CodeRegistryError::CodeBytesUnavailable)?;
-            if verified_wasm != code_blob.wasm_bytes {
-                return Err(CodeRegistryError::ContentHashMismatch);
-            }
-            vec![CodeBlobWrite {
-                code_hash: code_blob.code_hash,
-                wasm_bytes: code_blob.wasm_bytes.to_vec(),
-            }]
-        }
-        None => Vec::new(),
-    };
-
-    let mut registry_updates = Vec::with_capacity(delta.updates.len());
-    for (map_id, usage) in selection_deltas
-        .iter()
-        .map(|usage| (SELECTION_USAGE_MAP_ID, usage))
-        .chain(blob_deltas.iter().map(|usage| (BLOB_USAGE_MAP_ID, usage)))
-    {
-        let key = RegistryKey { map_id, logical_key: usage.logical_key };
-        if snapshot.requested_keys.binary_search(&key).is_err() {
-            return Err(CodeRegistryError::MissingRecord);
-        }
-        let current =
-            verified_registry_value(snapshot, key)?.ok_or(CodeRegistryError::MissingRecord)?;
-        if current.len() != 40 || read_array::<32>(current, 0)? != usage.logical_key {
-            return Err(CodeRegistryError::CorruptRegistry);
-        }
-        let count = u64::from_le_bytes(read_array::<8>(current, 32)?);
-        let next_count = if usage.active_delta >= 0 {
-            count
-                .checked_add(usage.active_delta.unsigned_abs())
-                .ok_or(CodeRegistryError::RefcountOverflow)?
-        } else {
-            count
-                .checked_sub(usage.active_delta.unsigned_abs())
-                .ok_or(CodeRegistryError::RefcountUnderflow)?
-        };
+    let mut registry_updates = Vec::with_capacity(usage_records.len());
+    for (key, usage, current, count) in usage_records {
+        let next_count = next_usage_count(count, usage.active_delta)?;
         registry_updates.push(RegistryLeafUpdate {
             key,
             expected_value: Some(current.to_vec()),
@@ -2166,6 +2133,23 @@ fn apply_usage_delta_only<'a>(
         });
     }
     build_update_plan(delta, snapshot, registry_updates, code_blob_writes, Vec::new(), stamp)
+}
+
+/// The write of a put code blob whose bytes have its hash and are the verified
+/// bytes of the batch.
+fn verified_code_blob_write(
+    put: &CodeBlobPut<'_>,
+    code_blobs: &VerifiedCodeBlobBatch<'_>,
+) -> Result<CodeBlobWrite, CodeRegistryError> {
+    if blake3_digest(put.wasm_bytes) != put.code_hash {
+        return Err(CodeRegistryError::ContentHashMismatch);
+    }
+    let verified_wasm = lookup_blob_without_diagnostics(code_blobs, put.code_hash)
+        .ok_or(CodeRegistryError::CodeBytesUnavailable)?;
+    if verified_wasm != put.wasm_bytes {
+        return Err(CodeRegistryError::ContentHashMismatch);
+    }
+    Ok(CodeBlobWrite { code_hash: put.code_hash, wasm_bytes: put.wasm_bytes.to_vec() })
 }
 
 /// Whether `delta` publishes one selection: its one `SelectionCreate` with
@@ -2197,13 +2181,30 @@ fn is_single_publication(delta: &CodeRegistryDelta<'_>) -> bool {
     })
 }
 
+/// Whether the single publication `delta` creates its package and carries no
+/// code blob: `CodeBlobPut` is for a new or unavailable content hash
+/// (`code-library.md`, Code Registry Delta). It has the five other updates of
+/// such a publication.
+fn creates_package_without_blob(delta: &CodeRegistryDelta<'_>) -> bool {
+    let has = |tag: fn(&CodeRegistryUpdate<'_>) -> bool| delta.updates.iter().any(tag);
+    delta.updates.len() == 5
+        && has(|update| matches!(update, CodeRegistryUpdate::PackageCreate(_)))
+        && !has(|update| matches!(update, CodeRegistryUpdate::CodeBlobPut(_)))
+}
+
+/// Whether `delta` brings no ABI index: the ABI metadata of a selection is
+/// optional (`avm-contracts.md` "ABI metadata").
+fn creates_no_abi_index(delta: &CodeRegistryDelta<'_>) -> bool {
+    !delta.updates.iter().any(|update| matches!(update, CodeRegistryUpdate::AbiIndexCreate(_)))
+}
+
 /// Applies a delta that combines the Code Library changes of several accounts
 /// and owner operations (`modules/avm-code-registry.md`,
 /// `apply_code_registry_delta`): each package is created with its default
-/// selection, each selection with its ABI index over a committed or put blob,
-/// every content operation is referenced by a selection, and the usage of
-/// every selection, committed or created here, sums by code hash into one
-/// blob usage update.
+/// selection, each selection over a committed or put blob and with its ABI
+/// index, if any, every content operation is referenced by a selection, and
+/// the usage of every selection, committed or created here, sums by code hash
+/// into one blob usage update.
 fn apply_combined_delta<'a>(
     delta: &CodeRegistryDelta<'_>,
     snapshot: &CodeRegistrySnapshot<'a>,
@@ -2242,6 +2243,9 @@ fn apply_combined_delta<'a>(
         }
     }
 
+    // Phase 4 of "Error Precedence" (modules/avm-code-registry.md): the
+    // records, keys and preimages of every update. The content (5) and the
+    // usage (6) of all updates follow.
     let mut registry_updates = Vec::with_capacity(delta.updates.len());
     for package in packages.values() {
         let key = RegistryKey { map_id: PACKAGE_MAP_ID, logical_key: package.package_id };
@@ -2249,22 +2253,17 @@ fn apply_combined_delta<'a>(
         if hash_domain(HashDomain::CodePackage, &package.first_code_hash) != package.package_id {
             return Err(CodeRegistryError::InvalidPreimage);
         }
-        if !selections.get(&package.default_selected_code_id).is_some_and(|selection| {
-            selection.package_id == package.package_id
-                && selection.code_hash == package.first_code_hash
-        }) {
-            return Err(CodeRegistryError::CorruptRegistry);
-        }
         registry_updates.push(RegistryLeafUpdate {
             key,
             expected_value: None,
             next_value: Some(Arc::new(encode_package_record(package))),
         });
     }
-    let mut abi_contents = BTreeMap::new();
+    let mut descriptors = Vec::with_capacity(selections.len());
     for selection in selections.values() {
         let id = selection.selected_code_id;
-        for map_id in [SELECTION_MAP_ID, SELECTION_USAGE_MAP_ID, ABI_MAP_ID] {
+        let abi_map = abis.contains_key(&id).then_some(ABI_MAP_ID);
+        for map_id in [SELECTION_MAP_ID, SELECTION_USAGE_MAP_ID].into_iter().chain(abi_map) {
             require_absent(snapshot, RegistryKey { map_id, logical_key: id })?;
         }
         let mut preimage = [0_u8; 96];
@@ -2274,48 +2273,24 @@ fn apply_combined_delta<'a>(
         if hash_domain(HashDomain::CodeSelection, &preimage) != id {
             return Err(CodeRegistryError::InvalidPreimage);
         }
-        let descriptor = parse_descriptor(selection.descriptor_bytes, &config.config)?;
-        if blake3_digest(selection.descriptor_bytes) != selection.descriptor_hash {
-            return Err(CodeRegistryError::ContentHashMismatch);
-        }
+        descriptors.push(parse_descriptor(selection.descriptor_bytes, &config.config)?);
         if !packages.contains_key(&selection.package_id) {
             resolve_package_inner(selection.package_id, snapshot)?;
-        }
-        let abi = abis.get(&id).ok_or(CodeRegistryError::MissingRecord)?;
-        if abi.state_schema_id != descriptor.state_schema_id {
-            return Err(CodeRegistryError::CorruptRegistry);
-        }
-        if hash_domain(HashDomain::Abi, abi.abi_bytes) != abi.abi_hash {
-            return Err(CodeRegistryError::ContentHashMismatch);
-        }
-        if !selection_usage.iter().any(|usage| usage.logical_key == id) {
-            return Err(CodeRegistryError::MissingRecord);
         }
         registry_updates.push(RegistryLeafUpdate {
             key: RegistryKey { map_id: SELECTION_MAP_ID, logical_key: id },
             expected_value: None,
             next_value: Some(Arc::new(encode_selection_record(selection))),
         });
-        registry_updates.push(RegistryLeafUpdate {
-            key: RegistryKey { map_id: ABI_MAP_ID, logical_key: id },
-            expected_value: None,
-            next_value: Some(Arc::new(encode_abi_record(id, abi.abi_hash))),
-        });
-        abi_contents.insert(abi.abi_hash, abi.abi_bytes);
     }
-    // An ABI index is created only with its selection.
-    if abis.keys().any(|id| !selections.contains_key(id)) {
-        return Err(CodeRegistryError::UnexpectedRecord);
-    }
+    let mut default_packages = Vec::with_capacity(defaults.len());
     for update in defaults {
         let package = resolve_package_inner(update.package_id, snapshot)?;
         let default_package = match selections.get(&update.default_selected_code_id) {
             Some(selection) => selection.package_id,
             None => resolve_selection_inner(update.default_selected_code_id, snapshot)?.package_id,
         };
-        if default_package != package.package_id {
-            return Err(CodeRegistryError::CorruptRegistry);
-        }
+        default_packages.push((package.package_id, default_package));
         let mut next_package = package.canonical_record_bytes.to_vec();
         let default_offset =
             next_package.len().checked_sub(32).ok_or(CodeRegistryError::CorruptRegistry)?;
@@ -2337,12 +2312,8 @@ fn apply_combined_delta<'a>(
             next_value: Some(Arc::new(next_selection)),
         });
     }
-
-    let mut groups = BTreeMap::<CodeHash, (i64, i64)>::new();
+    let mut selection_records = Vec::with_capacity(selection_usage.len());
     for usage in selection_usage {
-        if usage.active_delta == 0 && usage.frozen_delta == 0 {
-            return Err(CodeRegistryError::CorruptRegistry);
-        }
         let key = RegistryKey { map_id: SELECTION_USAGE_MAP_ID, logical_key: usage.logical_key };
         let (code_hash, current) = match selections.get(&usage.logical_key) {
             Some(selection) => (selection.code_hash, None),
@@ -2354,10 +2325,80 @@ fn apply_combined_delta<'a>(
                 )
             }
         };
+        let count = current.map(|record| usage_count(usage.logical_key, record)).transpose()?;
+        selection_records.push((key, usage, code_hash, current, count));
+    }
+    let mut blob_records = BTreeMap::new();
+    for code_hash in blob_usage.keys() {
+        let key = RegistryKey { map_id: BLOB_USAGE_MAP_ID, logical_key: *code_hash };
+        let current = requested_value(snapshot, key)?;
+        let count = current.map(|record| usage_count(*code_hash, record)).transpose()?;
+        blob_records.insert(*code_hash, (key, current, count));
+    }
+
+    // Phase 5: content hashes and references between the updates.
+    for package in packages.values() {
+        if !selections.get(&package.default_selected_code_id).is_some_and(|selection| {
+            selection.package_id == package.package_id
+                && selection.code_hash == package.first_code_hash
+        }) {
+            return Err(CodeRegistryError::CorruptRegistry);
+        }
+    }
+    let mut abi_contents = BTreeMap::new();
+    for (selection, descriptor) in selections.values().zip(descriptors) {
+        let id = selection.selected_code_id;
+        if blake3_digest(selection.descriptor_bytes) != selection.descriptor_hash {
+            return Err(CodeRegistryError::ContentHashMismatch);
+        }
+        let Some(abi) = abis.get(&id) else { continue };
+        if abi.state_schema_id != descriptor.state_schema_id {
+            return Err(CodeRegistryError::CorruptRegistry);
+        }
+        if hash_domain(HashDomain::Abi, abi.abi_bytes) != abi.abi_hash {
+            return Err(CodeRegistryError::ContentHashMismatch);
+        }
+        registry_updates.push(RegistryLeafUpdate {
+            key: RegistryKey { map_id: ABI_MAP_ID, logical_key: id },
+            expected_value: None,
+            next_value: Some(Arc::new(encode_abi_record(id, abi.abi_hash))),
+        });
+        abi_contents.insert(abi.abi_hash, abi.abi_bytes);
+    }
+    // An ABI index is created only with its selection.
+    if abis.keys().any(|id| !selections.contains_key(id)) {
+        return Err(CodeRegistryError::UnexpectedRecord);
+    }
+    if default_packages.iter().any(|(package, default_package)| package != default_package) {
+        return Err(CodeRegistryError::CorruptRegistry);
+    }
+    let mut code_blob_writes = Vec::<CodeBlobWrite>::new();
+    for (code_hash, (_, _, count)) in &blob_records {
+        match (count, puts.remove(code_hash)) {
+            (None, None) => return Err(CodeRegistryError::MissingRecord),
+            (Some(count), Some(_)) if *count != 0 => {
+                return Err(CodeRegistryError::UnexpectedRecord);
+            }
+            (_, Some(put)) => code_blob_writes.push(verified_code_blob_write(put, code_blobs)?),
+            (Some(_), None) => {}
+        }
+    }
+    // A blob put without a usage of its blob.
+    if !puts.is_empty() {
+        return Err(CodeRegistryError::UnexpectedRecord);
+    }
+
+    // Phase 6: usage pairs and checked counts.
+    let mut groups = BTreeMap::<CodeHash, (i64, i64)>::new();
+    let mut used = BTreeSet::new();
+    for (key, usage, code_hash, current, count) in selection_records {
+        if usage.active_delta == 0 && usage.frozen_delta == 0 {
+            return Err(CodeRegistryError::CorruptRegistry);
+        }
+        used.insert(usage.logical_key);
         let group = groups.entry(code_hash).or_insert((0, 0));
         group.0 = checked_usage_sum(group.0, usage.active_delta)?;
         group.1 = checked_usage_sum(group.1, usage.frozen_delta)?;
-        let count = current.map(|record| usage_count(usage.logical_key, record)).transpose()?;
         let next_count = next_usage_count(count.unwrap_or(0), usage.active_delta)?;
         registry_updates.push(RegistryLeafUpdate {
             key,
@@ -2365,7 +2406,9 @@ fn apply_combined_delta<'a>(
             next_value: Some(Arc::new(encode_usage_record(usage.logical_key, next_count))),
         });
     }
-    let mut code_blob_writes = Vec::new();
+    if selections.keys().any(|id| !used.contains(id)) {
+        return Err(CodeRegistryError::MissingRecord);
+    }
     for (code_hash, aggregate) in groups {
         let blob = blob_usage.remove(&code_hash);
         if aggregate == (0, 0) {
@@ -2377,30 +2420,13 @@ fn apply_combined_delta<'a>(
         if blob.map(|blob| (blob.active_delta, blob.frozen_delta)) != Some(aggregate) {
             return Err(CodeRegistryError::CorruptRegistry);
         }
-        let key = RegistryKey { map_id: BLOB_USAGE_MAP_ID, logical_key: code_hash };
-        let current = requested_value(snapshot, key)?;
-        let count = current.map(|record| usage_count(code_hash, record)).transpose()?;
-        match (count, puts.remove(&code_hash)) {
-            (None, None) => return Err(CodeRegistryError::MissingRecord),
-            (Some(count), Some(_)) if count != 0 => {
-                return Err(CodeRegistryError::UnexpectedRecord);
-            }
-            (_, Some(put)) => {
-                if aggregate.0 <= 0 {
-                    return Err(CodeRegistryError::CorruptRegistry);
-                }
-                if blake3_digest(put.wasm_bytes) != code_hash {
-                    return Err(CodeRegistryError::ContentHashMismatch);
-                }
-                let verified_wasm = lookup_blob_without_diagnostics(code_blobs, code_hash)
-                    .ok_or(CodeRegistryError::CodeBytesUnavailable)?;
-                if verified_wasm != put.wasm_bytes {
-                    return Err(CodeRegistryError::ContentHashMismatch);
-                }
-                code_blob_writes
-                    .push(CodeBlobWrite { code_hash, wasm_bytes: put.wasm_bytes.to_vec() });
-            }
-            (Some(_), None) => {}
+        let (key, current, count) =
+            blob_records.remove(&code_hash).ok_or(CodeRegistryError::MissingRecord)?;
+        // The puts follow the key order of the blob records.
+        if aggregate.0 <= 0
+            && code_blob_writes.binary_search_by_key(&code_hash, |put| put.code_hash).is_ok()
+        {
+            return Err(CodeRegistryError::CorruptRegistry);
         }
         registry_updates.push(RegistryLeafUpdate {
             key,
@@ -2411,12 +2437,9 @@ fn apply_combined_delta<'a>(
             ))),
         });
     }
-    // A blob usage of no selection's usage, or a blob put of no selection.
+    // A blob usage of no selection's usage.
     if !blob_usage.is_empty() {
         return Err(CodeRegistryError::CorruptRegistry);
-    }
-    if !puts.is_empty() {
-        return Err(CodeRegistryError::UnexpectedRecord);
     }
     registry_updates.sort_unstable_by_key(|update| update.key);
     if registry_updates.windows(2).any(|pair| pair[0].key == pair[1].key) {

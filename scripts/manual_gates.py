@@ -20,7 +20,7 @@ from release import file_digest, parse_profile, require
 
 def tree_engine_features(text):
     entries = [line.split("|", 1)[1].removesuffix(" (*)").split(",")
-               for line in text.splitlines() if line.startswith("wasmtime v48.0.8|")]
+               for line in text.splitlines() if line.startswith("wasmtime v48.0.12|")]
     require(entries and all(set(item) == set(entries[0]) for item in entries),
             "missing or ambiguous resolved Wasmtime graph")
     return sorted(entries[0])
@@ -33,7 +33,7 @@ def compiled_engine_features(text):
     # Select the AVM engine; the node graph can also link another Wasmtime version.
     entries = [row for row in records if row.get("reason") == "compiler-artifact"
                and row.get("target", {}).get("name") == "wasmtime"
-               and row.get("package_id", "").endswith("#wasmtime@48.0.8")]
+               and row.get("package_id", "").endswith("#wasmtime@48.0.12")]
     require(len(entries) == 1, "missing or ambiguous compiled Wasmtime artifact")
     return sorted(entries[0]["features"])
 
@@ -371,6 +371,9 @@ def main():
             run("guest-input-fuel", [sys.executable, "-B", str(sdk / "scripts/tests/input_fuel.py"),
                 "--sdk", str(consumer_sdk), "--builder", str(builder), "--stand", str(stand),
                 "--profile", str(profile), "--output", str(application_evidence / "guest-input-fuel")], environment=guest)
+            run("guest-arithmetic-overflow", [sys.executable, "-B", str(sdk / "scripts/tests/arithmetic_overflow.py"),
+                "--sdk", str(consumer_sdk), "--builder", str(builder), "--stand", str(stand),
+                "--profile", str(profile), "--output", str(application_evidence / "guest-arithmetic-overflow")], environment=guest)
             run("sdk-public-issue-paths", [sys.executable, "-B", str(sdk / "scripts/tests/sdk_issue_public_paths.py"),
                 "--sdk", str(consumer_sdk), "--builder", str(builder), "--stand", str(stand),
                 "--profile", str(profile), "--out", str(application_evidence / "public-issue-paths")], environment=guest)
@@ -380,6 +383,12 @@ def main():
             run("sdk-internal-event-reads", ["bash", str(sdk / "examples/internal-event-reads/reads.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "internal-event-reads")], sdk, environment=guest)
+            run("sdk-deferred-slices", ["bash", str(sdk / "examples/contract-deferred-slices/slices.sh"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
+                "--out", str(application_evidence / "deferred-slices")], sdk, environment=guest)
+            run("sdk-close", ["bash", str(consumer_sdk / "examples/contract-close/close.sh"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
+                "--out", str(application_evidence / "close")], consumer_sdk, environment=guest)
             run("signature-verifier-application-checks", [sys.executable, "-B",
                 str(consumer_sdk / "examples/signature-verifier/scripts/check.py"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
@@ -390,11 +399,13 @@ def main():
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "ecc-burner")], consumer_sdk,
                 environment=guest)
+            # A fresh copy: the check builds everything that it deploys.
+            bounty_sdk = consumer_copy("consumer-sdk-bounty")
             name = "bounty-escrow"
-            command = ["bash", str(consumer_sdk / "examples" / name / "scripts/check.sh"),
+            command = ["bash", str(bounty_sdk / "examples" / name / "scripts/check.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / name)]
-            run(name + "-application-checks", command, consumer_sdk, environment=guest)
+            run(name + "-application-checks", command, bounty_sdk, environment=guest)
 
         def revenue_hub():
             run = application_runner("applications-revenue-hub", cargo_target / "revenue-hub")
@@ -510,6 +521,26 @@ def main():
     burner = [json.loads((evidence / examples / "ecc-burner/result.json").read_text())["outcomes"]
               for examples in ("stand-examples", "node-examples")]
     require(burner[0] == burner[1], "burn SDK/node outcomes differ")
+    fuel_runs = [evidence / group / "guest-input-fuel" for group in ("stand-examples", "node-examples")]
+    require(json.loads((fuel_runs[0] / "result.json").read_text()) ==
+            json.loads((fuel_runs[1] / "result.json").read_text()), "input SDK/node FUEL differs")
+    calls = sorted(fuel_runs[0].glob("grow-*.stdout")) + sorted(fuel_runs[0].glob("probe-*.stdout"))
+    require(calls, "no input fixture calls")
+    for call in calls:
+        outcomes = []
+        for run in fuel_runs:
+            reply = json.loads((run / call.name).read_text())
+            owner = json.loads((run / "init.stdout").read_text())["identities"]["user"]
+            require(reply["raw_state"].startswith(owner), f"input owner changed in {call.name}")
+            # Each stand creates its own user. The first call returns the whole state.
+            output = reply["raw_executor_output"]
+            if call == calls[0]:
+                require(owner in output, "first growth did not return the owner")
+                output = output.replace(owner, "<owner>", 1)
+            outcomes.append((reply["status"], reply["result"], output,
+                             reply["events"], reply["raw_state"][len(owner):],
+                             reply["receipt"]["charged_shells"]))
+        require(outcomes[0] == outcomes[1], f"input SDK/node outcomes differ in {call.name}")
     sdk_features = engine["sdk_wasmtime_features"]
     node_features = engine["node_wasmtime_features"]
     require(compiled_engine_features((evidence / "avm-wasm-code-lib.log").read_text()) == sdk_features,

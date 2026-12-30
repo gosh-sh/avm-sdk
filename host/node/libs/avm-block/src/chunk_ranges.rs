@@ -21,6 +21,11 @@ const RANGE_COUNT_LEN: usize = 4;
 const CHANGED_CHUNK_RECORD_LEN: usize = 48;
 const ERROR: AvmBlockError = AvmBlockError::InvalidAccountBodyDelta;
 
+#[cfg(test)]
+std::thread_local! {
+    static PARSED_RANGE_SETS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One `ChangedChunkRecord` and its `ChunkRangeSet` bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangedChunkRanges<'a> {
@@ -115,6 +120,8 @@ pub(crate) fn parse_chunk_ranges<'a>(
     chunk_len: usize,
     mut visit: impl FnMut(usize, &'a [u8]),
 ) -> Result<usize, AvmBlockError> {
+    #[cfg(test)]
+    PARSED_RANGE_SETS.set(PARSED_RANGE_SETS.get() + 1);
     let count = u32::from_le_bytes(
         bytes.get(..RANGE_COUNT_LEN).ok_or(ERROR)?.try_into().map_err(|_| ERROR)?,
     );
@@ -387,52 +394,138 @@ fn overlay_ranges(
 ) -> Result<(), AvmBlockError> {
     let kept = base.len().min(len);
     out.clear();
-    out.try_reserve_exact(len).map_err(|_| ERROR)?;
+    out.reserve_exact(len);
     out.extend_from_slice(&base[..kept]);
     out.resize(len, 0);
     let mut covered = kept;
     let mut gap = false;
+    let header_len = if chunk_index == 0 { len.min(CHUNK_ZERO_HEADER_LEN) } else { 0 };
+    let mut canonical = true;
+    let mut header_covered = header_len == 0;
     let set_len = parse_chunk_ranges(ranges, len, |offset, bytes| {
-        out[offset..offset + bytes.len()].copy_from_slice(bytes);
         let end = offset + bytes.len();
+        out[offset..end].copy_from_slice(bytes);
         if end > covered {
             gap |= offset > covered;
             covered = end;
         }
+        if check_canonical {
+            let carries_header = header_len != 0 && offset == 0;
+            header_covered |= carries_header && end >= header_len;
+            // Framing separates ranges by at least the merge threshold, and
+            // uncovered positions retain their base bytes. Only the carried
+            // slice can contain a difference (the forced header is checked above).
+            let base_slice = &base[offset.min(kept)..end.min(kept)];
+            let mut exact = false;
+            for_each_canonical_range(
+                usize::from(!carries_header),
+                base_slice,
+                bytes,
+                |start, end| {
+                    exact |= start == 0 && end == bytes.len();
+                },
+            );
+            canonical &= exact;
+        }
     })?;
-    if set_len != ranges.len() || gap || covered < len {
-        return Err(ERROR);
-    }
-    if check_canonical && !canonical_ranges_match(chunk_index, base, out, ranges) {
+    if set_len != ranges.len()
+        || gap
+        || covered < len
+        || check_canonical && (!canonical || !header_covered)
+    {
         return Err(ERROR);
     }
     Ok(())
 }
 
-/// Whether `ranges`, a framed `ChunkRangeSet` whose bytes are already in
-/// `next`, has exactly the canonical ranges of `next` over `base`. The bytes
-/// equal `next` by construction, so only offsets and lengths are compared.
-fn canonical_ranges_match(chunk_index: usize, base: &[u8], next: &[u8], ranges: &[u8]) -> bool {
-    let mut carried = Vec::new();
-    if parse_chunk_ranges(ranges, next.len(), |offset, bytes| {
-        carried.push((offset, offset + bytes.len()));
-    })
-    .is_err()
-    {
-        return false;
-    }
-    let mut position = 0;
-    let mut equal = true;
-    for_each_canonical_range(chunk_index, base, next, |start, end| {
-        equal &= carried.get(position) == Some(&(start, end));
-        position += 1;
-    });
-    equal && position == carried.len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_overlay_visits_the_carried_ranges_once() {
+        let parent = [0x6a; 512];
+        let mut next = parent.to_vec();
+        next[36] ^= 0x11;
+        next[48] ^= 0x22;
+        next[50] ^= 0x33;
+        next.extend([0x21, 0x54]);
+        let mut ranges = Vec::new();
+        encode_chunk_ranges(0, &parent, &next, &mut ranges).unwrap();
+        let mut rebuilt = Vec::new();
+        PARSED_RANGE_SETS.set(0);
+        rebuild_image_ranges(&parent, next.len() as u32, &ranges, true, &mut rebuilt).unwrap();
+        assert_eq!(rebuilt, next);
+        assert_eq!(PARSED_RANGE_SETS.get(), 1);
+    }
+
+    #[test]
+    fn canonical_overlay_matches_full_diff_for_framed_ranges() {
+        // Include a forced header, equal bytes at range boundaries, a gap at
+        // the merge threshold, strict prefixes and bytes past the base.
+        let parent = [0x6a; 110];
+        let shapes: &[&[(u32, u32)]] = &[
+            &[],
+            &[(0, 27)],
+            &[(0, 33)],
+            &[(0, 55)],
+            &[(1, 54)],
+            &[(0, 33), (41, 5)],
+            &[(0, 33), (42, 5)],
+            &[(0, 42), (50, 10), (100, 8)],
+        ];
+        for chunk_index in [0, 1] {
+            for base_len in [0, 27, 55, 102, parent.len()] {
+                for image_len in [0, 27, 33, 54, 60, 108, 110] {
+                    for ranges in shapes {
+                        for stride in [1, 2, 7, 9] {
+                            let mut encoded = (ranges.len() as u32).to_le_bytes().to_vec();
+                            for &(start, len) in *ranges {
+                                encoded.extend_from_slice(&start.to_le_bytes());
+                                encoded.extend_from_slice(&len.to_le_bytes());
+                                encoded.extend((0..len).map(|p| {
+                                    if p % stride == 0 {
+                                        0x31
+                                    } else {
+                                        0x6a
+                                    }
+                                }));
+                            }
+                            let base = &parent[..base_len];
+                            let mut image = Vec::new();
+                            let mut expected = Vec::new();
+                            let valid = overlay_ranges(
+                                chunk_index,
+                                base,
+                                image_len,
+                                &encoded,
+                                false,
+                                &mut image,
+                            )
+                            .is_ok();
+                            if valid {
+                                encode_chunk_ranges(chunk_index, base, &image, &mut expected)
+                                    .unwrap();
+                            }
+                            let mut rebuilt = Vec::new();
+                            let actual = overlay_ranges(
+                                chunk_index,
+                                base,
+                                image_len,
+                                &encoded,
+                                true,
+                                &mut rebuilt,
+                            );
+                            assert_eq!(actual.is_ok(), valid && encoded == expected);
+                            if actual.is_ok() {
+                                assert_eq!(rebuilt, image);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// The word and block skips return what a byte-by-byte scan returns, at
     /// every alignment and run length.

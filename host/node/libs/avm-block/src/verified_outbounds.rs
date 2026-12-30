@@ -2,12 +2,16 @@ use std::collections::HashMap;
 
 use avm_config::AvmExecutionConfig;
 use avm_message_codec::HashedInternalMessage;
-use avm_types::{MessageHash, ThreadId};
+use avm_types::MessageHash;
+use avm_types::ThreadId;
 
-use crate::{
-    AvmBlockError, ConsumedIncomingMessageRange, ExternalIngressSubsection, MessageQueueDelta,
-    ProducedInternalMessageBundle, SameBlockLocalMessagePayload, SameBlockLocalMessageRecord,
-};
+use crate::AvmBlockError;
+use crate::ConsumedIncomingMessageRange;
+use crate::ExternalIngressSubsection;
+use crate::MessageQueueDelta;
+use crate::ProducedInternalMessageBundle;
+use crate::SameBlockLocalMessagePayload;
+use crate::SameBlockLocalMessageRecord;
 
 /// A queue projection whose outgoing payloads came from one immutable, unique set.
 ///
@@ -159,9 +163,11 @@ impl<'a, M> VerifiedMessageQueueDeltaBuilder<'a, M> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use avm_message_codec::{hash_owned_internal_message, BuiltInternalMessage};
+    use avm_message_codec::hash_owned_internal_message;
+    use avm_message_codec::BuiltInternalMessage;
     use avm_types::AccountAddress;
+
+    use super::*;
 
     fn message() -> HashedInternalMessage {
         hash_owned_internal_message(BuiltInternalMessage {

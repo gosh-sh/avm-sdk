@@ -1,0 +1,79 @@
+[build]
+max_memory_bytes = 1048576
+stack_bytes = 16384
+arena_bytes = 262144
+
+[descriptor]
+execution_mode = "account_batch"
+state_schema_id = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+# The account data starts with the owner key that authorizes external calls.
+owner_key_offset = 0
+
+[descriptor.batch]
+max_batch_messages = 8
+max_batch_state_bytes = 131072
+max_batch_input_bytes = 262144
+max_batch_output_bytes = 262144
+batch_min_fuel_fee_shells = 1
+
+[abi]
+state_root_type_id = 1
+
+[[abi.types]]
+id = 1
+kind = "struct"
+name = "arithmetic_state"
+
+[[abi.types.fields]]
+id = 1
+type_id = 2
+name = "owner_key"
+
+[[abi.types.fields]]
+id = 2
+type_id = 3
+name = "completed"
+
+[[abi.types.fields]]
+id = 3
+type_id = 4
+name = "result"
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "owner_key"
+len = 32
+
+[[abi.types]]
+id = 3
+kind = "u64"
+name = "completed"
+
+[[abi.types]]
+id = 4
+kind = "u128"
+name = "result"
+
+[[abi.types]]
+id = 5
+kind = "bytes"
+name = "arguments"
+
+[[abi.methods]]
+name = "arithmetic.compute"
+input_type_id = 5
+
+[[abi.methods]]
+name = "arithmetic.fanout"
+input_type_id = 5
+
+[[abi.errors]]
+status_code = 1000
+name = "invalid_input"
+message = "the body is not a supported message of this contract"
+
+[[abi.errors]]
+status_code = 1100
+name = "no_result"
+message = "the checked sum has no result"

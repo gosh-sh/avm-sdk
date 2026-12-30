@@ -102,6 +102,7 @@ dependencies = [
  "avm-event-capnp-codec",
  "avm-types",
  "imbl",
+ "rayon",
 ]
 
 [[package]]

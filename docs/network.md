@@ -12,10 +12,11 @@ You need:
 
 - the contract's `contract.wasm`, `contract.acab` and `contract.descriptor`
   from `avm-contract-build build`; see [Getting Started](getting-started.md#build-a-contract);
-- the node's HTTP API base URL, for example `http://10.0.0.1:8600` or
-  `https://shellnet-1.testbk.ackinacki.org`, and its
+- the name of the network, `--network shellnet`, or the HTTP API base URL of a
+  node, for example `--endpoint http://10.0.0.1:8600`, and its
   API token file if the node requires one; pass it with
-  `--token-file <path>`;
+  `--token-file <path>`. The commands below use `--endpoint "$AVM_NODE"`; on
+  shellnet write `--network shellnet` instead;
 - ed25519 key files: one that signs the deploy, the owner key that will sign
   calls and, to publish new code, a package-owner key. A key file holds the
   32-byte secret seed as 64 hex digits, or JSON
@@ -29,6 +30,25 @@ You need:
 The commands sign for the network execution configuration of your bundle and
 its Wasmtime profile. Pass `--network-id <hex>` if the network uses another
 network id.
+
+## AVM versions of a network
+
+The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to use the AVM 1.2 fee scale. On a network with AVM 1.2
+[scale the FUEL reserve and the fixed fees](fuel-and-fees.md#fee-units)
+before you sign. For example, a reserve of `100000` in the commands below
+becomes `100000000000000` on 1.2. Check the rules of your destination first.
+
+These points differ on AVM 1.0.1:
+
+- A contract with the feature `deferred-self` deploys, but a call that sends a
+  [deferred message](deferred-messages.md) fails with status 44
+  (`VM_ABI_OUTPUT_MALFORMED`) and stores nothing.
+- An ordinary message that sends the amount zero of a currency that the sender
+  does not hold is refused; AVM 1.1 leaves the amount out.
+- A trap inside the WASM code, such as an access outside the memory, is charged
+  with a part of the FUEL budget. AVM 1.1 charges the whole budget of the call;
+  see [FUEL and SHELL](fuel-and-fees.md#traps-that-cost-the-whole-budget). A
+  Rust panic, an integer overflow included, costs the FUEL used on both.
 
 ## Step 1: test everything on the local stand
 
@@ -67,7 +87,7 @@ underfunded deploy is refused and not charged.
 ## Step 4: deploy
 
 Repeat the same command without `--quote-address`. With
-`--package-owner-key` the deploy publishes new code and completes in
+`--package-owner-key` or `--no-package-owner` the deploy publishes new code and completes in
 [three phases](contract-deploy.md#publish-new-code-the-three-phase-deploy):
 `init` runs 120 seconds of block time after the block that published the
 code is final. With `--committed` it deploys another account over code that is
@@ -84,6 +104,8 @@ Choose the deploy by whether this exact build is published on the network:
 - Publish (`--package-owner-key`) when nobody has deployed this exact `wasm`,
   `acab` and `descriptor` there yet: the first deploy of a changed contract,
   or any deploy on a new or reset network. You are the first publisher.
+- Publish with `--no-package-owner` instead of `--package-owner-key` for a new
+  package without an owner, such as the DNS name package.
 - Name the published code (`--committed`) only with evidence that this exact
   selection is published on that network, for example an account you know of
   that is active there with the `code_hash` that `--quote-address` prints.
@@ -94,8 +116,9 @@ Choose the deploy by whether this exact build is published on the network:
   progress. Do not infer the reason from a wait that ends without an active
   account.
 
-With `--bm-endpoint`, the command confirms the deploy through that Block
-Manager's `GET /v2/account`. Before the send it reads the account and does
+With `--network`, the command confirms the deploy through a Block Manager of
+that network, and with `--bm-endpoint` through the named one, by
+`GET /v2/account`. Before the send it reads the account and does
 not send to an address whose account is already active. After the message is
 `consumed` it reads the account every 2 seconds until it is active with the
 deploy's code hash, for at most 600 seconds. The limit also bounds the name
@@ -117,9 +140,10 @@ the message status again as in [step 6](#step-6-check-the-outcome). The node's
 status log has both a 10-minute age limit and a capacity limit. After a long
 confirmation it may no longer know the message. The
 command exits with status 0 only when the message is `consumed` and, with
-`--bm-endpoint`, the confirmation is `desired_state_active`; otherwise with
-status 2. Do not resend a deploy that exits with status 2 before reading the
-account. Without `--bm-endpoint` the command does not confirm: for new code,
+`--network` or `--bm-endpoint`, the confirmation is `desired_state_active`. It exits with
+status 3 when the message `status` is `unknown`, and otherwise with status 2.
+Do not resend a deploy that exits with status 2 or 3 before reading the
+account. Without `--network` and `--bm-endpoint` the command does not confirm: for new code,
 `consumed` then means the first phase only, and you read the account until
 it is `active`; see [Read accounts and events](#read-accounts-and-events).
 
@@ -152,6 +176,11 @@ MESSAGE_HASH="$(jq -r .outcome.message_hash call.json)"
 avm-local-stand network-status --endpoint "$STATUS_NODE" --message-hash "$MESSAGE_HASH"
 ```
 
+The status `unknown` with exit status 3 means that the node does not know the
+message or did not name its outcome. It does not mean that the message failed:
+a block can have executed it. Read the account before you send anything again;
+see [when the status is `unknown`](statuses-and-errors.md#when-the-status-is-unknown).
+
 All options are in the [CLI reference](cli-reference.md#network-client).
 
 ### Caller-supplied host connections
@@ -166,9 +195,44 @@ terminates TLS and applies the I/O deadline to both directions of the stream.
 A producer address without a scheme inherits the current request's scheme.
 An HTTPS submission follows only HTTPS producer origins. On a producer
 redirect the client sends the original signed bytes and BM token, if supplied,
-and reads status by the original message hash. A transport error leaves the
-outcome unknown. The status reader reports local ingress observations such as
+and reads status by the original message hash. A transport error of the message
+itself leaves the outcome unknown, and a `502` or `504` that no node named is
+`unknown` at once; a status read without an answer is repeated,
+and the `status` is `unknown` when no node names an outcome in time. The status reader reports local ingress observations such as
 `queued` and `consumed`. Finality comes from the finalized chain.
+
+## Several nodes
+
+`--network` gives the commands the nodes that this SDK lists, and `--endpoint`
+takes your own list, `<url>[,<url>...]`. The command begins with one node: of a
+network, one that the message hash chooses; of your list, the first. The next
+node gets the same signed bytes when a node:
+
+- refuses the connection, is not reached in 15 seconds, or has a wrong
+  certificate;
+- closes the connection or gives no answer;
+- answers `403`, `404`, `429` or `5xx` without an error code of a node;
+- says that it takes no messages, or refuses this one for now with
+  `RATE_EXCEEDED` or `TOO_MANY_LARGE_REQUESTS`. A producer that another node
+  named gets it again after a pause;
+- names no producer to resend to;
+- has queued the message and then fails three status reads in a row;
+- names a producer that fails in one of these ways.
+
+After each round of the list the command waits, from 0.5 up to 8 seconds or as
+long as the last node told, and
+stops at `expire_at`. A refusal such as `QUEUE_OVERFLOW` ends the send at once:
+every node leads to the same producer.
+
+The same bytes execute at most once, because a nonce is used once. When one
+node may have taken the message without telling its outcome and another one
+refuses it, for example with `NonceReplay`, the first can have executed it. The
+status is then `unknown` with exit status 3: read the account before you build
+a new message. With a single `--endpoint` a failed connection ends the
+command, as before.
+
+`network-status` with several nodes asks them until one says `consumed`, which counts
+before `queued`. A `failed` of one node is then `unknown`.
 
 ## Block Manager attribution
 
@@ -178,8 +242,8 @@ messages that executes successfully and pays its fee toward that BM's reward.
 The token is the BM's signed certificate, the same for all its users for its
 lifetime; it does not change what your message does or costs.
 
-Pass the BM's HTTP base URL to `network-deploy` or `network-call` with
-`--bm-endpoint`:
+Pass the BM's HTTP or HTTPS base URL to `network-deploy` or `network-call`
+with `--bm-endpoint`, for a node with an `http://` or an `https://` URL:
 
 ```bash
 avm-local-stand network-call --endpoint "$AVM_NODE" --bm-endpoint "$AVM_BM" \
@@ -188,13 +252,11 @@ avm-local-stand network-call --endpoint "$AVM_NODE" --bm-endpoint "$AVM_BM" \
   --method causal.a.version --args-json null --fuel-fee-shells 100000
 ```
 
-The command reads the BM's current token with `GET /v2/avm/bm_token` and
-sends it with the message. It fails without sending when the BM gives no
-token. On a network that accepts unattributed messages, as shellnet does, a
-message whose token the network does not accept, for example the token of a
-BM the network does not license, still executes, without attribution. A
-message without `--bm-endpoint` is not attributed. Current shellnet does not
-follow this rule yet; see [Shellnet](#shellnet).
+On networks that require a ticket the command asks the BM for one and
+opens a session with the node. Give several BMs as `--bm-endpoint "$BM1,$BM2"`
+to try the next one if a BM cannot answer. A node can also require the BM's
+attribution token. The message itself goes to the node at `--endpoint`.
+On shellnet send without `--bm-endpoint` for now; see [Shellnet](#shellnet).
 
 ## Shellnet
 
@@ -203,22 +265,25 @@ lists the contracts deployed there. Its AVM values:
 
 | Value | Shellnet |
 |---|---|
-| Node HTTP API (`--endpoint`), sends and message status | A Block Keeper's HTTPS API: `https://shellnet-1.testbk.ackinacki.org` |
-| Block Manager (`--bm-endpoint`, optional) | `https://shellnet.ackinacki.org` |
+| Nodes, sends and message status | `--network shellnet`: the Block Keepers' HTTPS APIs `https://shellnet-0.testbk.ackinacki.org` to `https://shellnet-4.testbk.ackinacki.org` |
+| Block Managers (`--bm-endpoint`, optional) | `https://shellnet.ackinacki.org`, `https://shellnet1.ackinacki.org` |
 | Account and event reads | `https://shellnet.ackinacki.org`: `GET /v2/account` and GraphQL `POST /graphql` |
 | Network id (`--network-id`) | The bundle's default, 32 bytes of `0x22`: omit the option |
 | API token (`--token-file`) | Not needed: sends, status and reads take no token |
 
-BM public endpoints are still being updated. Send every message straight to
-the node: `--endpoint` alone works, and shellnet accepts messages without BM
-attribution. For now send without `--bm-endpoint`: messages with a BM token
+For now send without `--bm-endpoint`: messages with a BM token
 are currently queued but not executed on shellnet, a known issue under
-investigation. `--bm-endpoint` is optional: it adds BM attribution and the
-[deploy confirmation](#step-4-deploy), and needs a Block Manager that serves
-`GET /v2/avm/bm_token`; without one the command fails before it sends.
+investigation. `--network shellnet` sends without a token unless a node
+requires one.
+
+Check which Block Managers the network accepts. Use
+`--bm-endpoint` when a node given with `--endpoint` requires an attribution
+token or a ticket; `--network` alone gets one from the Block Managers above when
+a node requires it, and is enough for
+[deploy confirmation](#step-4-deploy).
 Account and event reads use `https://shellnet.ackinacki.org`.
 
-Send messages to a Block Keeper's `https://` API as above. A Block Keeper
+Send messages with `--network shellnet`. A Block Keeper
 that does not produce the message's thread answers with the producer's host
 name, and the command resends the message there over HTTPS. The Block Manager
 at `https://shellnet.ackinacki.org` serves reads, not sends: it answers
@@ -245,7 +310,7 @@ with any key file; the minter pays for the call itself. The minter's ABI is
 
 ```bash
 MINTER=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
-avm-local-stand network-call --endpoint https://shellnet-1.testbk.ackinacki.org \
+avm-local-stand network-call --network shellnet \
   --wasmtime-profile "$AVM_PROFILE" --key any.key \
   --address "$MINTER:$MINTER" \
   --acab examples/wallet/shellnet-shell-minter.acab --method shellnet.mint \
@@ -368,7 +433,7 @@ It needs the bundle's `avm-contract-build`, `avm-local-stand` and profile, as
 the [wallet example](../examples/wallet/README.md) does, plus `jq` and
 Python 3.11+. `AVM_SHELLNET_WORK` keeps the keys and every command's JSON
 output; a new directory gives new keys and a new wallet. The messages go
-straight to the node without BM attribution. Leave `AVM_SHELLNET_BM` unset for
+straight to a node of shellnet without BM attribution. Leave `AVM_SHELLNET_BM` unset for
 now: messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. The account and event checks always read
 `https://shellnet.ackinacki.org`.
 
@@ -389,7 +454,9 @@ Use the message status this way:
 
 - Ask the node that queued the message, the one in the outcome's `url`.
   Another node answers that it does not know the message, and the node that
-  queued it forgets it after 10 minutes.
+  queued it forgets it after 10 minutes, after a restart, or earlier when its
+  status log is full. The command then reports `unknown`, also for a message
+  that a block executed.
 - `consumed` means a block executed the message. That block can still be
   discarded before it is final. Its effects, the account state and the
   events, are final once the Block Manager shows them.

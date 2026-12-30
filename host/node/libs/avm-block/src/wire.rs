@@ -6,8 +6,11 @@
 //! inputs are available at the module boundary.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ops::Range;
 
 use avm_canonical::hash_domain;
@@ -18,8 +21,11 @@ use avm_event_capnp_codec::parse_ring_record_frame;
 use avm_event_ring::EventRingUpdatePlan;
 use avm_event_ring::InternalEventRingKey;
 pub(super) use avm_event_ring::RingRecordUpdate as InternalEventRingUpdateView;
+use avm_event_ring::RingRecordWrite;
 use avm_external_ingress::parse_bm_auth_token;
 use avm_external_ingress::BmPaidIngressDelta;
+use avm_message_codec::deploy_message_targets;
+use avm_message_codec::internal_message_destination_and_deploy;
 use avm_message_codec::message_hash;
 use avm_message_codec::parse_message_view;
 use avm_message_codec::MessageView;
@@ -29,10 +35,15 @@ use avm_state_index::AvmStateCommitment;
 use avm_state_index::StateUpdatePlan;
 use avm_types::AccountAddress;
 use avm_types::ThreadId;
+use rayon::iter::IndexedParallelIterator;
+use rayon::iter::IntoParallelRefIterator;
+use rayon::iter::ParallelIterator;
+use rayon::slice::ParallelSlice;
 
 use super::AccountBodyDelta;
 use super::AccountBodyDeltaPayload;
 use super::AccountBodyDeltaRepresentation;
+use super::AccountCreationAuthorization;
 use super::AccountUpdate;
 use super::AvmBlockCommitment;
 use super::AvmBlockError;
@@ -40,6 +51,7 @@ use super::AvmBlockHeader;
 use super::AvmSnapshotStateCommitment;
 use super::CodeDeployRecord;
 use super::ConsumedIncomingMessageRangePayload;
+use super::EconomicsDeltaRecord;
 use super::ExternalIngressSubsection;
 use super::MessageQueueDelta;
 use super::ProducedInternalMessageBundle;
@@ -60,6 +72,10 @@ const BLOCK_COMMITMENT_INPUT_LEN: usize = 328;
 const BLOCK_BYTE_ROOT_RANGE: Range<usize> = 264..296;
 const SECTION_DIRECTORY_ENTRY_LEN: usize = 56;
 const SECTION_KIND_COUNT: usize = 12;
+// Pinned BLAKE3's x86_64 guidance puts the Rayon crossover at 128 KiB.
+const PARALLEL_BLAKE3_MIN_LEN: usize = 128 * 1024;
+// Inline validation was faster at this size on the registered full-image block.
+const SERIAL_CANDIDATE_ROOT_MAX_LEN: usize = 210_920;
 const CODE_DEPLOY_SECTION_HEADER_LEN: usize = 4;
 const CODE_DEPLOY_RECORD_LEN: usize = 156;
 
@@ -165,6 +181,8 @@ impl EncodedWireBytes<'_> {
 }
 
 #[cfg(test)]
+mod candidate_root_tests;
+#[cfg(test)]
 pub(super) mod direct_section_tests;
 
 pub(super) fn parse_wire_block<'a>(
@@ -203,14 +221,8 @@ pub(super) fn parse_wire_block<'a>(
         return Err(AvmBlockError::InvalidSectionDirectory);
     }
 
-    let mut section_directory = Vec::new();
-    section_directory
-        .try_reserve_exact(section_count)
-        .map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
-    let mut sections = Vec::new();
-    sections
-        .try_reserve_exact(section_count)
-        .map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
+    let mut section_directory = Vec::with_capacity(section_count);
+    let mut sections = Vec::with_capacity(section_count);
     let mut previous_kind = None;
     let mut expected_section_offset = directory_end;
     for index in 0..section_count {
@@ -328,8 +340,7 @@ pub(super) fn assemble_wire_block_with_diagnostics(
     let total_len =
         first_section_offset.checked_add(payload_len).ok_or(AvmBlockError::InvalidHeader)?;
 
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(total_len).map_err(|_| AvmBlockError::InvalidHeader)?;
+    let mut bytes = Vec::with_capacity(total_len);
     bytes.extend_from_slice(BLOCK_MAGIC);
     bytes.extend_from_slice(&BLOCK_VERSION.to_le_bytes());
     bytes.extend_from_slice(&0u16.to_le_bytes());
@@ -422,13 +433,7 @@ pub(super) fn assemble_wire_block_with_diagnostics(
 }
 
 fn parallel_assembly_hash(bytes: &[u8], domain: &[u8]) -> Option<[u8; 32]> {
-    // Pinned BLAKE3's x86_64 guidance: Rayon costs more below 128 KiB.
-    // Check the worker context first: current_num_threads alone can initialize
-    // Rayon's global pool when called by a non-worker.
-    if bytes.len() < 128 * 1024
-        || rayon::current_thread_index().is_none()
-        || rayon::current_num_threads() <= 1
-    {
+    if bytes.len() < PARALLEL_BLAKE3_MIN_LEN || !on_parallel_worker() {
         return None;
     }
     let mut hasher = blake3::Hasher::new();
@@ -439,10 +444,17 @@ fn parallel_assembly_hash(bytes: &[u8], domain: &[u8]) -> Option<[u8; 32]> {
     Some(*hasher.finalize().as_bytes())
 }
 
+fn on_parallel_worker() -> bool {
+    // Check the worker context first: current_num_threads alone can initialize
+    // Rayon's global pool when called by a non-worker.
+    rayon::current_thread_index().is_some() && rayon::current_num_threads() > 1
+}
+
 pub(super) fn validate_wire_roots(
     block: &WireBlockPart<'_>,
     event_records: &[&[u8]],
     config: &AvmExecutionConfig,
+    allow_parallel: bool,
 ) -> Result<AvmBlockCommitment, AvmBlockError> {
     // `event_records` is the ordered canonical-event projection retained by
     // the event codec for this EventLog section. Validate its cheap section
@@ -454,38 +466,114 @@ pub(super) fn validate_wire_roots(
         None if event_records.is_empty() => {}
         _ => return Err(AvmBlockError::InvalidEventLog),
     }
-    for section in &block.sections {
-        if blake3::hash(section.bytes).as_bytes() != &section.entry.section_byte_root {
-            return Err(AvmBlockError::InvalidSectionRoot);
-        }
+    let parallel =
+        allow_parallel && block.bytes.len() > SERIAL_CANDIDATE_ROOT_MAX_LEN && on_parallel_worker();
+    let sections = || {
+        #[cfg(test)]
+        candidate_root_tests::observe_root_start(block.bytes, parallel);
+        let matches = |section: &WireSection<'_>| {
+            let root = if parallel { parallel_assembly_hash(section.bytes, b"") } else { None }
+                .unwrap_or_else(|| *blake3::hash(section.bytes).as_bytes());
+            root == section.entry.section_byte_root
+        };
+        let valid = if parallel {
+            block.sections.par_iter().all(matches)
+        } else {
+            block.sections.iter().all(matches)
+        };
+        valid.then_some(()).ok_or(AvmBlockError::InvalidSectionRoot)
+    };
+    let events = || {
+        #[cfg(test)]
+        candidate_root_tests::observe_root_start(block.bytes, parallel);
+        let root = project_event_proof_root(event_records, config, parallel)?;
+        (root == block.header.event_proof_root)
+            .then_some(())
+            .ok_or(AvmBlockError::InvalidEventProofRoot)
+    };
+    let block_bytes = || {
+        #[cfg(test)]
+        candidate_root_tests::observe_root_start(block.bytes, parallel);
+        let root = project_block_byte_root(block.bytes, parallel)?;
+        (root == block.header.avm_block_byte_root)
+            .then_some(())
+            .ok_or(AvmBlockError::InvalidSectionRoot)
+    };
+    if parallel {
+        // All three projections read the same immutable bytes. Consume their
+        // results in the serial validation order regardless of completion.
+        let (sections, (events, block_bytes)) =
+            rayon::join(sections, || rayon::join(events, block_bytes));
+        sections?;
+        events?;
+        block_bytes?;
+    } else {
+        sections()?;
+        events()?;
+        block_bytes()?;
     }
-    if compute_event_proof_root(event_records, config)? != block.header.event_proof_root {
-        return Err(AvmBlockError::InvalidEventProofRoot);
+    Ok(block.commitment)
+}
+
+/// Verifies the content of every event of a log, on the workers of the caller's
+/// pool if it has more than one. Each failure is `InvalidEventLog`.
+pub(super) fn verify_event_records(
+    event_records: &[&[u8]],
+    config: &ConfigSnapshot,
+) -> Result<(), AvmBlockError> {
+    let verify = |event: &&[u8]| {
+        avm_event_capnp_codec::verify_capnp_event(
+            event,
+            &config.event_schema_profile,
+            &config.config,
+        )
+        .map(drop)
+        .map_err(|_| AvmBlockError::InvalidEventLog)
+    };
+    if !on_parallel_worker() {
+        return event_records.iter().try_for_each(verify);
     }
-    if compute_block_byte_root(block.bytes)? != block.header.avm_block_byte_root {
-        return Err(AvmBlockError::InvalidSectionRoot);
-    }
-    compute_block_commitment(block.bytes)
+    let context = avm_types::diagnostics::capture_context();
+    event_records.par_iter().try_for_each(|event| context.run(|| verify(event)))
 }
 
 pub(super) fn compute_event_proof_root(
     event_records: &[&[u8]],
     config: &AvmExecutionConfig,
 ) -> Result<[u8; 32], AvmBlockError> {
-    let mut commitments = Vec::new();
-    commitments
-        .try_reserve_exact(event_records.len())
-        .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
-    for (index, event) in event_records.iter().enumerate() {
-        let index = u32::try_from(index).map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
-        commitments.push(hash_event_record(index, event));
-    }
-    compute_event_proof_root_from_commitments(&commitments, config)
+    project_event_proof_root(event_records, config, on_parallel_worker())
 }
 
-pub(super) fn compute_event_proof_root_from_commitments(
+fn project_event_proof_root(
+    event_records: &[&[u8]],
+    config: &AvmExecutionConfig,
+    parallel: bool,
+) -> Result<[u8; 32], AvmBlockError> {
+    let mut commitments = Vec::with_capacity(event_records.len());
+    u32::try_from(event_records.len().saturating_sub(1))
+        .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
+    if parallel {
+        event_records
+            .par_iter()
+            .enumerate()
+            .with_min_len(32)
+            .map(|(index, event)| hash_event_record(index as u32, event))
+            .collect_into_vec(&mut commitments);
+    } else {
+        commitments.extend(
+            event_records
+                .iter()
+                .enumerate()
+                .map(|(index, event)| hash_event_record(index as u32, event)),
+        );
+    }
+    compute_event_proof_root_from_commitments(&commitments, config, parallel)
+}
+
+fn compute_event_proof_root_from_commitments(
     commitments: &[[u8; 32]],
     config: &AvmExecutionConfig,
+    parallel: bool,
 ) -> Result<[u8; 32], AvmBlockError> {
     let zero_child = hash_domain(HashDomain::EventProofNode, b"");
     if commitments.is_empty() {
@@ -499,42 +587,29 @@ pub(super) fn compute_event_proof_root_from_commitments(
         return commitments.first().copied().ok_or(AvmBlockError::InvalidEventProofRoot);
     }
 
-    let mut node_bytes = Vec::new();
-    node_bytes
-        .try_reserve_exact(arity.checked_mul(32).ok_or(AvmBlockError::InvalidEventProofRoot)?)
-        .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
-
     let mut current = Vec::new();
-    current
-        .try_reserve_exact(commitments.len().div_ceil(arity))
-        .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
-    for children in commitments.chunks(arity) {
-        node_bytes.clear();
-        for child in children {
-            node_bytes.extend_from_slice(child);
-        }
-        for _ in children.len()..arity {
-            node_bytes.extend_from_slice(&zero_child);
-        }
-        current.push(hash_domain(HashDomain::EventProofNode, &node_bytes));
-    }
-
     let mut next = Vec::new();
-    while current.len() > 1 {
-        let next_len = current.len().div_ceil(arity);
+    let mut level = commitments;
+    let hash_node = |children: &[[u8; 32]]| {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"AVM_EVENT_PROOF_NODE");
+        hasher.update(children.as_flattened());
+        for _ in children.len()..arity {
+            hasher.update(&zero_child);
+        }
+        *hasher.finalize().as_bytes()
+    };
+    while level.len() > 1 {
+        let next_len = level.len().div_ceil(arity);
         next.clear();
-        next.try_reserve_exact(next_len).map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
-        for children in current.chunks(arity) {
-            node_bytes.clear();
-            for child in children {
-                node_bytes.extend_from_slice(child);
-            }
-            for _ in children.len()..arity {
-                node_bytes.extend_from_slice(&zero_child);
-            }
-            next.push(hash_domain(HashDomain::EventProofNode, &node_bytes));
+        next.reserve_exact(next_len);
+        if parallel {
+            level.par_chunks(arity).with_min_len(32).map(hash_node).collect_into_vec(&mut next);
+        } else {
+            next.extend(level.chunks(arity).map(hash_node));
         }
         std::mem::swap(&mut current, &mut next);
+        level = &current;
     }
     current.first().copied().ok_or(AvmBlockError::InvalidEventProofRoot)
 }
@@ -553,25 +628,22 @@ pub(super) fn build_event_inclusion_path(
         return Err(AvmBlockError::InvalidEventProofRoot);
     }
     let zero_child = hash_domain(HashDomain::EventProofNode, b"");
-    let mut node_bytes = Vec::new();
-    node_bytes
-        .try_reserve_exact(arity.checked_mul(32).ok_or(AvmBlockError::InvalidEventProofRoot)?)
-        .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
+    let mut node_bytes =
+        Vec::with_capacity(arity.checked_mul(32).ok_or(AvmBlockError::InvalidEventProofRoot)?);
     let mut path = Vec::new();
     let mut level = Vec::new();
     let mut next = Vec::new();
     let mut current = commitments;
     while current.len() > 1 {
         let base = position - position % arity;
-        path.try_reserve(arity - 1).map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
+        path.reserve(arity - 1);
         for slot in base..base + arity {
             if slot != position {
                 path.push(current.get(slot).copied().unwrap_or(zero_child));
             }
         }
         next.clear();
-        next.try_reserve_exact(current.len().div_ceil(arity))
-            .map_err(|_| AvmBlockError::InvalidEventProofRoot)?;
+        next.reserve_exact(current.len().div_ceil(arity));
         for children in current.chunks(arity) {
             node_bytes.clear();
             for child in children {
@@ -638,6 +710,10 @@ impl WireBlockPart<'_> {
 }
 
 fn compute_block_byte_root(bytes: &[u8]) -> Result<[u8; 32], AvmBlockError> {
+    project_block_byte_root(bytes, false)
+}
+
+fn project_block_byte_root(bytes: &[u8], parallel: bool) -> Result<[u8; 32], AvmBlockError> {
     if bytes.len() < BLOCK_HEADER_LEN {
         return Err(AvmBlockError::InvalidHeader);
     }
@@ -648,11 +724,19 @@ fn compute_block_byte_root(bytes: &[u8]) -> Result<[u8; 32], AvmBlockError> {
     hasher.update(b"AVM_BLOCK_BYTES");
     hasher.update(&bytes[..BLOCK_BYTE_ROOT_RANGE.start]);
     hasher.update(&[0; 32]);
-    hasher.update(&bytes[BLOCK_BYTE_ROOT_RANGE.end..]);
+    let tail = &bytes[BLOCK_BYTE_ROOT_RANGE.end..];
+    if parallel && tail.len() >= PARALLEL_BLAKE3_MIN_LEN {
+        hasher.update_rayon(tail);
+    } else {
+        hasher.update(tail);
+    }
     Ok(*hasher.finalize().as_bytes())
 }
 
 fn compute_block_commitment(bytes: &[u8]) -> Result<AvmBlockCommitment, AvmBlockError> {
+    #[cfg(test)]
+    crate::test_decode_counts::HEADER_COMMITMENTS
+        .set(crate::test_decode_counts::HEADER_COMMITMENTS.get() + 1);
     let input = bytes.get(..BLOCK_COMMITMENT_INPUT_LEN).ok_or(AvmBlockError::InvalidHeader)?;
     Ok(AvmBlockCommitment(hash_domain(HashDomain::BlockCommitment, input)))
 }
@@ -709,10 +793,7 @@ pub(super) fn encode_checkpoint_records(
                 .and_then(|reveals| length.checked_add(reveals))
         })
         .ok_or(AvmBlockError::InvalidStateCheckpointRecord)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(encoded_len)
-        .map_err(|_| AvmBlockError::InvalidStateCheckpointRecord)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     bytes.extend_from_slice(
         &u32::try_from(commit_count)
             .map_err(|_| AvmBlockError::InvalidStateCheckpointRecord)?
@@ -798,8 +879,7 @@ pub(super) fn encode_code_deploy_records(
         .and_then(|length| length.checked_add(CODE_DEPLOY_SECTION_HEADER_LEN))
         .and_then(|length| length.checked_add(payload_len))
         .ok_or(invalid)?;
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(encoded_len).map_err(|_| invalid)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     bytes.extend_from_slice(&u32::try_from(records.len()).map_err(|_| invalid)?.to_le_bytes());
     let mut payload_offset = 0u64;
     for record in records {
@@ -825,10 +905,11 @@ pub(super) fn encode_code_deploy_records(
     Ok(bytes)
 }
 
-pub(super) fn parse_code_deploy_records(
-    bytes: &[u8],
+pub(super) fn parse_code_deploy_records<'a>(
+    bytes: &'a [u8],
     item_count: u32,
-) -> Result<Vec<CodeDeployRecord<'_>>, AvmBlockError> {
+    creation_authorizations: &mut HashMap<[u8; 64], AccountCreationAuthorization>,
+) -> Result<Vec<CodeDeployRecord<'a>>, AvmBlockError> {
     let invalid = AvmBlockError::InvalidCodeDeployRecord;
     let record_count = read_u32(bytes, 0, invalid)?;
     if record_count != item_count {
@@ -840,8 +921,7 @@ pub(super) fn parse_code_deploy_records(
         .and_then(|length| length.checked_add(CODE_DEPLOY_SECTION_HEADER_LEN))
         .ok_or(invalid)?;
     let payload_blob = bytes.get(payload_start..).ok_or(invalid)?;
-    let mut records = Vec::new();
-    records.try_reserve_exact(record_count).map_err(|_| invalid)?;
+    let mut records = Vec::with_capacity(record_count);
     let mut payload_end = 0usize;
     for index in 0..record_count {
         let record = &bytes[CODE_DEPLOY_SECTION_HEADER_LEN + index * CODE_DEPLOY_RECORD_LEN..]
@@ -854,7 +934,7 @@ pub(super) fn parse_code_deploy_records(
         let next_end = payload_end.checked_add(payload_len).ok_or(invalid)?;
         let payload = payload_blob.get(payload_end..next_end).ok_or(invalid)?;
         payload_end = next_end;
-        records.push(CodeDeployRecord {
+        let record = CodeDeployRecord {
             record_kind: record[0],
             detail: record[1],
             function_count: read_u16(record, 2, invalid)?,
@@ -867,7 +947,15 @@ pub(super) fn parse_code_deploy_records(
             created_at: read_u32(record, 104, invalid)?,
             producer_id: read_array(record, 108, invalid)?,
             payload,
-        });
+        };
+        // InitExecuted precedes both queues and authorizes this exact address.
+        if (record.record_kind, record.detail) == (4, 0) {
+            creation_authorizations.insert(
+                address_bytes(record.dst_account_address),
+                AccountCreationAuthorization::InitExecuted,
+            );
+        }
+        records.push(record);
     }
     if payload_end != payload_blob.len() {
         return Err(invalid);
@@ -909,10 +997,7 @@ pub(super) fn parse_checkpoint_records(
         return Err(AvmBlockError::InvalidStateCheckpointRecord);
     }
 
-    let mut records = Vec::new();
-    records
-        .try_reserve_exact(total_count)
-        .map_err(|_| AvmBlockError::InvalidStateCheckpointRecord)?;
+    let mut records = Vec::with_capacity(total_count);
     let mut cursor = CHECKPOINT_SECTION_HEADER_LEN;
     for _ in 0..commit_count {
         let record = bytes
@@ -1078,7 +1163,7 @@ fn encode_checkpoint_reveal(record: &StateCheckpointRevealRecord, bytes: &mut Ve
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AccountDappGroup {
-    dapp_id: [u8; 32],
+    pub(super) dapp_id: [u8; 32],
     first_update_index: usize,
     update_count: usize,
 }
@@ -1125,10 +1210,7 @@ fn validate_account_index_config(
     if body_deltas.len() > plan.account_delta.len() {
         return Err(AvmBlockError::InvalidAccountBodyDelta);
     }
-    let mut producer_validation = Vec::new();
-    producer_validation
-        .try_reserve_exact(body_deltas.len())
-        .map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut producer_validation = Vec::with_capacity(body_deltas.len());
     for delta in body_deltas {
         producer_validation.push(validate_account_body_delta_encoding_shape(delta, config)?);
     }
@@ -1165,9 +1247,7 @@ pub(super) fn encode_account_index_sections(
         .len()
         .checked_mul(ACCOUNT_UPDATE_LEN)
         .ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
-    update_bytes
-        .try_reserve_exact(update_bytes_len)
-        .map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    update_bytes.reserve_exact(update_bytes_len);
     for update in &plan.account_delta {
         let address = address_bytes(update.address);
         if update.address.dapp_id == [0; 32]
@@ -1239,10 +1319,7 @@ pub(super) fn encode_account_index_sections(
         .len()
         .checked_mul(ACCOUNT_DAPP_GROUP_LEN)
         .ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
-    let mut group_bytes = Vec::new();
-    group_bytes
-        .try_reserve_exact(group_bytes_len)
-        .map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut group_bytes = Vec::with_capacity(group_bytes_len);
     let mut update_index = 0usize;
     for dapp_id in &dapp_ids {
         let first_update_index = update_index;
@@ -1292,10 +1369,12 @@ pub(super) fn parse_account_dapp_groups(
     {
         return Err(AvmBlockError::InvalidAccountBodyDelta);
     }
-    let mut groups = Vec::new();
-    groups.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut groups = Vec::with_capacity(count);
     let mut previous_dapp = None;
     for record in bytes.as_chunks::<ACCOUNT_DAPP_GROUP_LEN>().0.iter() {
+        #[cfg(test)]
+        crate::test_decode_counts::DAPP_GROUPS
+            .set(crate::test_decode_counts::DAPP_GROUPS.get() + 1);
         let dapp_id = read_array(record, 0, AvmBlockError::InvalidAccountBodyDelta)?;
         if dapp_id == [0; 32] || previous_dapp.is_some_and(|previous| previous >= dapp_id) {
             return Err(AvmBlockError::InvalidAccountBodyDelta);
@@ -1346,8 +1425,7 @@ pub(super) fn parse_account_updates(
         return Err(AvmBlockError::InvalidAccountBodyDelta);
     }
 
-    let mut updates = Vec::new();
-    updates.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut updates = Vec::with_capacity(count);
     for group in groups {
         let group_end = group
             .first_update_index
@@ -1400,10 +1478,7 @@ pub(super) fn encode_account_body_deltas(
     section_offset: u64,
     config: &AvmExecutionConfig,
 ) -> Result<Vec<u8>, AvmBlockError> {
-    let mut changed_chunk_counts = Vec::new();
-    changed_chunk_counts
-        .try_reserve_exact(deltas.len())
-        .map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut changed_chunk_counts = Vec::with_capacity(deltas.len());
     for delta in deltas {
         changed_chunk_counts.push(validate_account_body_delta_encoding_shape(delta, config)?);
     }
@@ -1469,8 +1544,7 @@ fn encode_account_body_deltas_from_changed_chunk_counts(
             u64::try_from(descriptor_len).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?,
         )
         .ok_or(AvmBlockError::InvalidAccountBodyDelta)?;
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(encoded_len).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     let mut payload_offset = payload_start;
     for (delta, changed_chunk_count) in deltas.iter().zip(changed_chunk_counts) {
         let payload_len = account_body_delta_payload_len(delta, *changed_chunk_count)?;
@@ -1553,8 +1627,7 @@ pub(super) fn parse_account_body_deltas<'a>(
         return Err(AvmBlockError::InvalidAccountBodyDelta);
     }
 
-    let mut deltas = Vec::new();
-    deltas.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidAccountBodyDelta)?;
+    let mut deltas = Vec::with_capacity(count);
     let mut expected_payload_offset = payload_start;
     let mut body_pairs = BTreeSet::new();
     for descriptor in descriptor_bytes.as_chunks::<ACCOUNT_BODY_DELTA_LEN>().0.iter() {
@@ -2125,11 +2198,16 @@ pub(super) fn encode_internal_event_ring_delta(
     let payload_start = section_offset
         .checked_add(u64::try_from(directory_len).map_err(|_| AvmBlockError::InvalidEventLog)?)
         .ok_or(AvmBlockError::InvalidEventLog)?;
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(encoded_len).map_err(|_| AvmBlockError::InvalidEventLog)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     let mut previous_key = None;
     let mut payload_offset = payload_start;
-    for update in &plan.updates {
+    let hash = |update: &RingRecordWrite| *blake3::hash(&update.record).as_bytes();
+    let hashes: Vec<[u8; 32]> = if on_parallel_worker() {
+        plan.updates.par_iter().map(hash).collect()
+    } else {
+        plan.updates.iter().map(hash).collect()
+    };
+    for (update, hash) in plan.updates.iter().zip(hashes) {
         let ring_key = update.key.hash();
         if previous_key.is_some_and(|previous| previous >= ring_key) {
             return Err(AvmBlockError::InvalidEventLog);
@@ -2143,7 +2221,7 @@ pub(super) fn encode_internal_event_ring_delta(
                 .map_err(|_| AvmBlockError::InvalidEventLog)?
                 .to_le_bytes(),
         );
-        bytes.extend_from_slice(blake3::hash(&update.record).as_bytes());
+        bytes.extend_from_slice(&hash);
         payload_offset = payload_offset
             .checked_add(
                 u64::try_from(update.record.len()).map_err(|_| AvmBlockError::InvalidEventLog)?,
@@ -2194,8 +2272,7 @@ pub(super) fn encode_bm_paid_ingress_delta(
         .len()
         .checked_mul(BM_PAID_INGRESS_RECORD_LEN)
         .ok_or(AvmBlockError::InvalidSectionDirectory)?;
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(encoded_len).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
+    let mut bytes = Vec::with_capacity(encoded_len);
     for record in records {
         bytes.extend_from_slice(&record.bm_id);
         bytes.extend_from_slice(&record.eligible_paid_success_external_count.to_le_bytes());
@@ -2230,8 +2307,8 @@ pub(super) fn parse_internal_event_ring_delta<'a>(
         return Err(AvmBlockError::InvalidEventLog);
     }
 
-    let mut updates = Vec::new();
-    updates.try_reserve_exact(count).map_err(|_| AvmBlockError::InvalidEventLog)?;
+    let mut updates = Vec::with_capacity(count);
+    let mut hashes = Vec::with_capacity(count);
     let mut previous_key = None;
     let mut expected_payload_offset = payload_start;
     for entry in directory.as_chunks::<RING_UPDATE_LEN>().0.iter() {
@@ -2252,16 +2329,23 @@ pub(super) fn parse_internal_event_ring_delta<'a>(
             return Err(AvmBlockError::InvalidEventLog);
         }
         let record = block_bytes.get(offset..end).ok_or(AvmBlockError::InvalidEventLog)?;
-        if blake3::hash(record).as_bytes() != &record_hash {
-            return Err(AvmBlockError::InvalidEventLog);
-        }
+        hashes.push(record_hash);
         let record =
             parse_ring_record_frame(record, config).map_err(|_| AvmBlockError::InvalidEventLog)?;
         updates.push(InternalEventRingUpdateView { ring_key, record });
         previous_key = Some(ring_key);
         expected_payload_offset = end;
     }
-    if expected_payload_offset != section_end {
+    // Each failure of this section is `InvalidEventLog`, whichever comes first.
+    let matches = |(update, hash): (&InternalEventRingUpdateView<'_>, &[u8; 32])| {
+        blake3::hash(update.record.as_bytes()).as_bytes() == hash
+    };
+    let valid = if on_parallel_worker() {
+        updates.par_iter().zip(&hashes).all(matches)
+    } else {
+        updates.iter().zip(&hashes).all(matches)
+    };
+    if expected_payload_offset != section_end || !valid {
         return Err(AvmBlockError::InvalidEventLog);
     }
     Ok(updates)
@@ -2271,7 +2355,7 @@ pub(super) fn validate_internal_event_ring_records(
     updates: &[InternalEventRingUpdateView<'_>],
     config: &ConfigSnapshot,
 ) -> Result<(), AvmBlockError> {
-    for update in updates {
+    let validate = |update: &InternalEventRingUpdateView<'_>| {
         avm_event_capnp_codec::decode_ring_events(
             update.record.as_bytes(),
             &config.event_schema_profile,
@@ -2286,8 +2370,14 @@ pub(super) fn validate_internal_event_ring_records(
                 return Err(AvmBlockError::InvalidEventLog);
             }
         }
+        Ok(())
+    };
+    // Each failure is `InvalidEventLog`, so the order of the updates decides nothing.
+    if !on_parallel_worker() {
+        return updates.iter().try_for_each(validate);
     }
-    Ok(())
+    let context = avm_types::diagnostics::capture_context();
+    updates.par_iter().try_for_each(|update| context.run(|| validate(update)))
 }
 
 pub(super) fn validate_code_registry_delta<'a>(
@@ -2300,36 +2390,94 @@ pub(super) fn validate_code_registry_delta<'a>(
 }
 
 pub(super) fn validate_economics_delta(bytes: &[u8], item_count: u32) -> Result<(), AvmBlockError> {
-    let count = usize::try_from(item_count).map_err(|_| AvmBlockError::InvalidSectionDirectory)?;
-    let records_len =
-        count.checked_mul(ECONOMICS_RECORD_LEN).ok_or(AvmBlockError::InvalidSectionDirectory)?;
-    if records_len.checked_add(4) != Some(bytes.len())
-        || read_u32(bytes, 0, AvmBlockError::InvalidSectionDirectory)? != item_count
-    {
-        return Err(AvmBlockError::InvalidSectionDirectory);
-    }
+    visit_economics_records(economics_records(bytes, item_count)?, false, |_| Ok(()))
+}
 
-    let mut previous_key = None;
-    for record in bytes[4..].as_chunks::<ECONOMICS_RECORD_LEN>().0.iter() {
-        let address = read_array::<64>(record, 0, AvmBlockError::InvalidSectionDirectory)?;
-        let currency_id = read_u32(record, 64, AvmBlockError::InvalidSectionDirectory)?;
-        let debit_amount = read_u128(record, 68, AvmBlockError::InvalidSectionDirectory)?;
-        let credit_amount = read_u128(record, 84, AvmBlockError::InvalidSectionDirectory)?;
-        let burn_amount = read_u128(record, 100, AvmBlockError::InvalidSectionDirectory)?;
-        let reason = read_u16(record, 116, AvmBlockError::InvalidSectionDirectory)?;
-        let key = (address, currency_id, reason);
-        if address[..32] == [0; 32]
-            || address[32..] == [0; 32]
-            || debit_amount == 0 && credit_amount == 0 && burn_amount == 0
-            || !matches!(reason, 1..=16)
-            || read_u16(record, 118, AvmBlockError::InvalidSectionDirectory)? != 0
-            || previous_key.is_some_and(|previous| previous >= key)
+pub(super) fn economics_records(
+    bytes: &[u8],
+    item_count: u32,
+) -> Result<&[[u8; ECONOMICS_RECORD_LEN]], AvmBlockError> {
+    let error = AvmBlockError::InvalidSectionDirectory;
+    if read_u32(bytes, 0, error)? != item_count {
+        return Err(error);
+    }
+    let (records, tail) = bytes[4..].as_chunks::<ECONOMICS_RECORD_LEN>();
+    if !tail.is_empty() || usize::try_from(item_count).ok() != Some(records.len()) {
+        return Err(error);
+    }
+    Ok(records)
+}
+
+pub(super) fn visit_economics_records(
+    records: &[[u8; ECONOMICS_RECORD_LEN]],
+    legacy: bool,
+    mut visit: impl FnMut(EconomicsDeltaRecord) -> Result<(), AvmBlockError>,
+) -> Result<(), AvmBlockError> {
+    let error = AvmBlockError::InvalidSectionDirectory;
+    let mut previous = None;
+    for record in records {
+        #[cfg(test)]
+        crate::test_decode_counts::ECONOMICS_RECORDS
+            .set(crate::test_decode_counts::ECONOMICS_RECORDS.get() + 1);
+        let decoded = EconomicsDeltaRecord {
+            account_address: super::read_account_address(record, 0, error)?,
+            currency_id: read_u32(record, 64, error)?,
+            debit_amount: read_u128(record, 68, error)?,
+            credit_amount: read_u128(record, 84, error)?,
+            burn_amount: read_u128(record, 100, error)?,
+            reason: read_u16(record, 116, error)?,
+        };
+        let address = decoded.account_address;
+        if address.dapp_id == [0; 32]
+            || address.account_id == [0; 32]
+            || decoded.debit_amount == 0 && decoded.credit_amount == 0 && decoded.burn_amount == 0
+            || !matches!(decoded.reason, 1..=17)
+            || (legacy && decoded.reason == super::ACCOUNT_LIMIT_BURN_REASON)
+            || read_u16(record, 118, error)? != 0
+            || (matches!(
+                decoded.reason,
+                super::CONTRACT_BURN_REASON | super::ACCOUNT_LIMIT_BURN_REASON
+            ) && (decoded.debit_amount != 0
+                || decoded.credit_amount != 0
+                || decoded.burn_amount == 0))
+            || previous
+                .is_some_and(|previous| !economics_record_follows(&previous, &decoded, legacy))
         {
-            return Err(AvmBlockError::InvalidSectionDirectory);
+            return Err(error);
         }
-        previous_key = Some(key);
+        previous = Some(decoded);
+        visit(decoded)?;
     }
     Ok(())
+}
+
+/// Whether `record` may follow `previous` in the economics delta: by its key,
+/// or as a further record of the same key, whose every amount continues a sum
+/// that `previous` holds `u128::MAX` of (`avm-block.md` "EconomicsDelta and
+/// Value Conservation").
+pub(super) fn economics_record_follows(
+    previous: &EconomicsDeltaRecord,
+    record: &EconomicsDeltaRecord,
+    legacy: bool,
+) -> bool {
+    let key = |record: &EconomicsDeltaRecord| {
+        let address = record.account_address;
+        (address.dapp_id, address.account_id, record.currency_id, record.reason)
+    };
+    match key(previous).cmp(&key(record)) {
+        Ordering::Less => true,
+        Ordering::Equal => {
+            !legacy
+                && [
+                    (previous.debit_amount, record.debit_amount),
+                    (previous.credit_amount, record.credit_amount),
+                    (previous.burn_amount, record.burn_amount),
+                ]
+                .iter()
+                .all(|(previous, amount)| *previous == u128::MAX || *amount == 0)
+        }
+        Ordering::Greater => false,
+    }
 }
 
 pub(super) fn validate_bm_paid_ingress_delta(
@@ -2363,6 +2511,24 @@ pub(super) struct ProducedBundleShapeProof<'a> {
     total_payload_len: Option<usize>,
 }
 
+/// All limits read by queue shape validation with message-body checks disabled.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct MessageQueueShapeLimits {
+    inbox_bytes: u64,
+    inbox_messages: u32,
+    produced_thread_slots: u16,
+}
+
+impl From<&AvmExecutionConfig> for MessageQueueShapeLimits {
+    fn from(config: &AvmExecutionConfig) -> Self {
+        Self {
+            inbox_bytes: config.limits.max_account_inbox_bytes,
+            inbox_messages: config.limits.max_account_inbox_messages,
+            produced_thread_slots: config.limits.max_produced_message_thread_slots,
+        }
+    }
+}
+
 pub(super) fn validate_message_queue_delta_owned(
     delta: &MessageQueueDelta<'_>,
     config: &AvmExecutionConfig,
@@ -2377,14 +2543,30 @@ pub(super) fn validate_message_queue_delta_owned_with_proof<'a>(
     config: &AvmExecutionConfig,
     validate_message_bodies: bool,
 ) -> Result<ProducedBundleShapeProof<'a>, AvmBlockError> {
-    validate_message_queue_delta_owned_inner(delta, config, validate_message_bodies, true)
+    validate_message_queue_delta_owned_inner(delta, config, validate_message_bodies, true, None)
 }
 
 pub(super) fn validate_message_queue_delta_with_verified_outbounds<'a>(
     delta: &'a MessageQueueDelta<'_>,
     config: &AvmExecutionConfig,
 ) -> Result<ProducedBundleShapeProof<'a>, AvmBlockError> {
-    validate_message_queue_delta_owned_inner(delta, config, false, false)
+    validate_message_queue_delta_owned_inner(delta, config, false, false, None)
+}
+
+#[derive(Default)]
+pub(super) struct ReceivedQueueEvidence {
+    pub(super) bm_token_ids: Vec<[u8; 32]>,
+    pub(super) creation_authorizations: HashMap<[u8; 64], AccountCreationAuthorization>,
+}
+
+/// Retains the BM ids and first-consumed deploy destinations during received queue validation.
+pub(super) fn validate_received_message_queue_delta(
+    delta: &MessageQueueDelta<'_>,
+    config: &AvmExecutionConfig,
+) -> Result<ReceivedQueueEvidence, AvmBlockError> {
+    let mut evidence = ReceivedQueueEvidence::default();
+    validate_message_queue_delta_owned_inner(delta, config, false, true, Some(&mut evidence))?;
+    Ok(evidence)
 }
 
 fn validate_message_queue_delta_owned_inner<'a>(
@@ -2392,7 +2574,9 @@ fn validate_message_queue_delta_owned_inner<'a>(
     config: &AvmExecutionConfig,
     validate_message_bodies: bool,
     validate_outgoing_hashes: bool,
+    mut received: Option<&mut ReceivedQueueEvidence>,
 ) -> Result<ProducedBundleShapeProof<'a>, AvmBlockError> {
+    let limits = MessageQueueShapeLimits::from(config);
     let mut previous_range: Option<(([u8; 64], u64), u64)> = None;
     let mut current_account = None;
     let mut current_account_count = 0u64;
@@ -2400,7 +2584,8 @@ fn validate_message_queue_delta_owned_inner<'a>(
     let mut external_count = 0usize;
     for range in &delta.consumed_ranges {
         let address = address_bytes(range.account_address);
-        if current_account != Some(address) {
+        let first_for_account = current_account != Some(address);
+        if first_for_account {
             current_account = Some(address);
             current_account_count = 0;
             current_account_bytes = 0;
@@ -2421,8 +2606,8 @@ fn validate_message_queue_delta_owned_inner<'a>(
             .ok_or(AvmBlockError::InvalidMessageQueueDelta)?;
         if range.count == 0
             || usize::try_from(range.count).ok() != Some(range.payload.records.len())
-            || current_account_count > u64::from(config.limits.max_account_inbox_messages)
-            || current_account_bytes > config.limits.max_account_inbox_bytes
+            || current_account_count > u64::from(limits.inbox_messages)
+            || current_account_bytes > limits.inbox_bytes
             || previous_range.is_some_and(|(previous_key, previous_end)| {
                 previous_key >= key
                     || previous_key.0 == address && range.first_queue_seq < previous_end
@@ -2432,15 +2617,38 @@ fn validate_message_queue_delta_owned_inner<'a>(
         }
         external_count +=
             validate_consumed_payload(&range.payload, config, validate_message_bodies)?;
+        if let Some(evidence) = received.as_mut().filter(|_| first_for_account) {
+            // Range order and contiguous locators bind this first record to
+            // the lowest consumed queue sequence for this address.
+            let record = range.payload.records[0];
+            let bytes = &range.payload.message_bytes_blob[..record.byte_len as usize];
+            if deploy_message_targets(bytes, record.message_kind == 0, range.account_address) {
+                evidence.creation_authorizations.insert(
+                    address,
+                    AccountCreationAuthorization::DurableDeploy {
+                        queue_seq: range.first_queue_seq,
+                    },
+                );
+            }
+        }
         previous_range = Some((key, range_end));
     }
-    validate_external_ingress_subsection(delta, external_count)?;
+    validate_external_ingress_subsection(
+        delta,
+        external_count,
+        received.as_mut().map(|evidence| &mut evidence.bm_token_ids),
+    )?;
+    let mut local_deploys_end = 0;
     let local_hashes = validate_same_block_payload_inner(
         &delta.same_block_local_messages,
         config,
         validate_message_bodies,
         validate_outgoing_hashes,
+        received.is_some().then_some(&mut local_deploys_end),
     )?;
+    if let Some(evidence) = received.filter(|_| local_deploys_end > 0) {
+        authorize_local_deploys(delta, local_deploys_end, evidence);
+    }
     let total_payload_len = if validate_outgoing_hashes {
         validate_produced_bundles_for_queue_delta(
             &delta.produced_internal_message_bundles,
@@ -2459,7 +2667,7 @@ fn validate_message_queue_delta_owned_inner<'a>(
     };
     Ok(ProducedBundleShapeProof {
         bundles: &delta.produced_internal_message_bundles,
-        max_thread_slots: config.limits.max_produced_message_thread_slots,
+        max_thread_slots: limits.produced_thread_slots,
         total_payload_len,
     })
 }
@@ -2474,6 +2682,7 @@ fn validate_message_queue_delta_owned_inner<'a>(
 fn validate_external_ingress_subsection(
     delta: &MessageQueueDelta<'_>,
     external_count: usize,
+    mut bm_ids: Option<&mut Vec<[u8; 32]>>,
 ) -> Result<(), AvmBlockError> {
     let error = AvmBlockError::InvalidMessageQueueDelta;
     let subsection: &ExternalIngressSubsection = &delta.external_ingress;
@@ -2485,8 +2694,16 @@ fn validate_external_ingress_subsection(
     {
         return Err(error);
     }
+    if let Some(ids) = bm_ids.as_mut() {
+        ids.reserve_exact(subsection.bm_tokens.len());
+    }
     for token in &subsection.bm_tokens {
-        parse_bm_auth_token(token).map_err(|_| error)?;
+        #[cfg(test)]
+        crate::tests::record_queue_validation_work(0, 1, 0);
+        let token = parse_bm_auth_token(token).map_err(|_| error)?;
+        if let Some(ids) = bm_ids.as_mut() {
+            ids.push(token.bm_id);
+        }
     }
     let mut referenced = vec![false; subsection.bm_tokens.len()];
     for attribution in &subsection.attributions {
@@ -2511,6 +2728,8 @@ fn validate_consumed_payload(
     let mut external_count = 0usize;
     let mut expected_offset = 0usize;
     for record in &payload.records {
+        #[cfg(test)]
+        crate::tests::record_queue_validation_work(1, 0, 0);
         let offset = usize::try_from(record.byte_offset)
             .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
         let len = usize::try_from(record.byte_len)
@@ -2552,14 +2771,53 @@ fn validate_same_block_payload(
     config: &AvmExecutionConfig,
     validate_message_bodies: bool,
 ) -> Result<BTreeSet<[u8; 32]>, AvmBlockError> {
-    validate_same_block_payload_inner(payload, config, validate_message_bodies, true)
+    validate_same_block_payload_inner(payload, config, validate_message_bodies, true, None)
 }
 
+/// Authorizes every local deploy that is the first input the block consumes
+/// for its address. `deploys_end` is the end of the last local deploy in the
+/// checked payload: no later input decides about a deploy, so a block without
+/// local deploys does not collect its destinations.
+fn authorize_local_deploys(
+    delta: &MessageQueueDelta<'_>,
+    deploys_end: usize,
+    evidence: &mut ReceivedQueueEvidence,
+) {
+    // The local pump starts after durable execution, so all durable
+    // destinations have already consumed their first input when it starts.
+    let mut destinations = delta
+        .consumed_ranges
+        .iter()
+        .map(|range| address_bytes(range.account_address))
+        .collect::<HashSet<_>>();
+    let payload = &delta.same_block_local_messages;
+    // Consumer ordinals put local inputs in consumption order. Read the
+    // destination from the message itself even when the input is ordinary.
+    for record in &payload.records[..deploys_end] {
+        #[cfg(test)]
+        crate::test_decode_counts::LOCAL_DESTINATIONS
+            .set(crate::test_decode_counts::LOCAL_DESTINATIONS.get() + 1);
+        let start = record.byte_offset as usize;
+        let bytes = &payload.message_bytes_blob[start..start + record.byte_len as usize];
+        if let Some((destination, deploy)) = internal_message_destination_and_deploy(bytes) {
+            let address = address_bytes(destination);
+            if destinations.insert(address) && deploy && destination == record.dst_account_address {
+                evidence
+                    .creation_authorizations
+                    .insert(address, AccountCreationAuthorization::LocalDeploy);
+            }
+        }
+    }
+}
+
+/// Validates the local messages. `deploys_end` receives the end of the last
+/// deploy that names the destination of its record.
 fn validate_same_block_payload_inner(
     payload: &SameBlockLocalMessagePayload<'_>,
     config: &AvmExecutionConfig,
     validate_message_bodies: bool,
     validate_hashes: bool,
+    mut deploys_end: Option<&mut usize>,
 ) -> Result<BTreeSet<[u8; 32]>, AvmBlockError> {
     if usize::try_from(payload.record_count).ok() != Some(payload.records.len()) {
         return Err(AvmBlockError::InvalidMessageQueueDelta);
@@ -2567,7 +2825,7 @@ fn validate_same_block_payload_inner(
     let mut hashes = BTreeSet::new();
     let mut previous_key = None;
     let mut expected_offset = 0usize;
-    for record in &payload.records {
+    for (index, record) in payload.records.iter().enumerate() {
         let key = (
             record.consumer_execution_ordinal,
             record.producer_execution_ordinal,
@@ -2589,9 +2847,12 @@ fn validate_same_block_payload_inner(
             || previous_key.is_some_and(|previous| previous >= key)
             || len == 0
             || offset != expected_offset
-            || (validate_hashes
-                && (blake3::hash(bytes).as_bytes() != &record.message_hash
-                    || !hashes.insert(record.message_hash)))
+            || (validate_hashes && {
+                #[cfg(test)]
+                crate::tests::record_queue_validation_work(0, 0, 1);
+                blake3::hash(bytes).as_bytes() != &record.message_hash
+                    || !hashes.insert(record.message_hash)
+            })
         {
             return Err(AvmBlockError::InvalidMessageQueueDelta);
         }
@@ -2605,6 +2866,11 @@ fn validate_same_block_payload_inner(
                 || message_hash(&MessageView::Internal(internal)) != record.message_hash
             {
                 return Err(AvmBlockError::InvalidMessageQueueDelta);
+            }
+        }
+        if let Some(end) = &mut deploys_end {
+            if deploy_message_targets(bytes, false, record.dst_account_address) {
+                **end = index + 1;
             }
         }
         previous_key = Some(key);
@@ -2649,6 +2915,7 @@ fn validate_produced_bundle_shapes_owned_inner(
     let mut previous_slot = None;
     let mut produced_hashes = BTreeSet::new();
     let mut total_wire_len = Some(0usize);
+    let limits = MessageQueueShapeLimits::from(config);
     for bundle in bundles {
         let message_count = usize::try_from(bundle.message_count)
             .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
@@ -2661,7 +2928,7 @@ fn validate_produced_bundle_shapes_owned_inner(
             .and_then(|length| length.checked_add(bundle.message_bytes_blob.len()))
             .ok_or(AvmBlockError::InvalidMessageQueueDelta)?;
         if message_count == 0
-            || bundle.dst_thread_slot >= config.limits.max_produced_message_thread_slots
+            || bundle.dst_thread_slot >= limits.produced_thread_slots
             || previous_slot.is_some_and(|previous| previous >= bundle.dst_thread_slot)
             || bundle.message_offsets.len() != offset_count
             || bundle.message_offsets.first() != Some(&0)
@@ -2783,10 +3050,7 @@ pub(super) fn prepare_produced_bundle_section<'a>(
     let section_len = directory_len
         .checked_add(total_payload_len)
         .ok_or(AvmBlockError::InvalidMessageQueueDelta)?;
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(bundles.len())
-        .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+    let mut entries = Vec::with_capacity(bundles.len());
     let mut payload_offset = payload_start;
     let mut observed_len = directory_len;
     for bundle in bundles {
@@ -2908,10 +3172,7 @@ pub(super) fn encode_produced_bundle_section_with_proof(
         section_offset,
         config,
     )?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(plan.encoded_len)
-        .map_err(|_| AvmBlockError::InvalidMessageQueueDelta)?;
+    let mut bytes = Vec::with_capacity(plan.encoded_len);
     append_produced_bundle_section(&plan, &mut bytes)?;
     Ok(bytes)
 }
