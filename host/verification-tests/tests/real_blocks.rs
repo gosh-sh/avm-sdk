@@ -285,3 +285,30 @@ fn a_block_part_is_refused_under_another_network_config() {
     );
     assert!(avm_block::parse_avm_block_part(part, &other).is_err());
 }
+
+#[test]
+fn the_block_header_requires_the_network_owner_multisig() {
+    let mut config = avm_config::network_execution_config([0; 32]);
+    config.economics.set_fee_unit(avm_config::whole_shells(1));
+    let schema = avm_config::fixtures::active_event_schema_profile();
+    let without = avm_config::snapshot(config.clone(), schema.clone(), schema.schema_hash).unwrap();
+    config.system.owner_multisig = Some(([1; 32], [2; 32]));
+    let with = avm_config::snapshot(config, schema.clone(), schema.schema_hash).unwrap();
+    // Frozen from the node for the same profile, fees and owner address.
+    let node_hash = h32("2918158401f2b2f344ac115b0162f9b5b181f38481f0ea634b4f103e15b01bfc");
+    assert_eq!(with.config_hash, node_hash);
+
+    let blocks = String::from_utf8(fixture("next-node-stand/blocks.txt")).unwrap();
+    let block_id = blocks.lines().next().unwrap();
+    let image = stored_image(&fixture(&format!("next-node-stand/{block_id}")));
+    let (_, part) = avm_part(&image);
+    // Reuse the sections and change only the header's configuration hash.
+    let mut bytes = part.to_vec();
+    bytes[8..40].copy_from_slice(&node_hash);
+    let parsed = avm_block::parse_avm_block_part(&bytes, &with).unwrap();
+    assert_eq!(parsed.header.config_hash, node_hash);
+    assert!(matches!(
+        avm_block::parse_avm_block_part(&bytes, &without),
+        Err(avm_block::AvmBlockError::InvalidHeader)
+    ));
+}

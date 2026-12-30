@@ -243,6 +243,7 @@ pub struct AvmSystemConfig {
     pub event_proof_tree_arity: u8,
     pub account_state_root_profile_id: u32,
     pub system_minters: Vec<SystemMinter>,
+    pub owner_multisig: Option<([u8; 32], [u8; 32])>,
 }
 
 /// One system minter designation (system-mint-revision.md): the account at
@@ -541,6 +542,12 @@ pub fn validate_config(config: &AvmExecutionConfig) -> Result<(), ConfigValidati
             upper: "max_batch_input_bytes",
         }
     );
+    if let Some((dapp, account)) = config.system.owner_multisig {
+        require!(
+            config.fee_unit() == whole_shells(1) && dapp != [0; 32] && account != [0; 32],
+            ConfigValidationError::InvalidFixedValue("owner_multisig")
+        );
+    }
     // The designation list is canonical: its `u16` count holds it, and it is
     // strictly ascending, so sorted and unique (system-mint-revision.md).
     let minters = &config.system.system_minters;
@@ -591,7 +598,8 @@ pub fn canonical_encode_config(
     let minters = &config.system.system_minters;
     let encoded_len = CANONICAL_CONFIG_LEN
         + usize::from(rejection_fee.is_some()) * 8
-        + minters.len() * SYSTEM_MINTER_LEN;
+        + minters.len() * SYSTEM_MINTER_LEN
+        + usize::from(config.system.owner_multisig.is_some()) * 64;
     let mut encoded = Vec::with_capacity(encoded_len);
     let limits = &config.limits;
 
@@ -707,6 +715,10 @@ pub fn canonical_encode_config(
         push_u32(&mut encoded, minter.currency_id);
     }
 
+    if let Some((dapp, account)) = system.owner_multisig {
+        encoded.extend_from_slice(&dapp);
+        encoded.extend_from_slice(&account);
+    }
     encoded.extend_from_slice(&event_schema_profile.schema_hash);
 
     debug_assert_eq!(encoded.len(), encoded_len);
@@ -862,6 +874,7 @@ pub fn network_execution_config(wasmtime_profile_hash: [u8; 32]) -> AvmExecution
             account_state_root_profile_id: 2,
             // No account mints in the launch profile (system-mint-revision.md).
             system_minters: Vec::new(),
+            owner_multisig: None,
         },
     }
 }
@@ -984,6 +997,7 @@ pub mod fixtures {
                 event_proof_tree_arity: 16,
                 account_state_root_profile_id: 2,
                 system_minters: Vec::new(),
+                owner_multisig: None,
             },
         }
     }

@@ -2,8 +2,9 @@
 
 The files below are copied from <https://github.com/gosh-sh/acki-nacki> at commit
 `1d4ac12ed828a5f72aa3f57cb9a597501b6b6c91`, under their upstream
-paths, except for `node/libs/avm-config/src/lib.rs` and
-`node/libs/avm-message-codec/src/lib.rs`, which follow the runtime at
+paths, except for `node/libs/avm-config/src/lib.rs`, which follows the runtime
+at `e0782a3518563b3c6e91cc7a3d4301542f6e6db2`, and
+`node/libs/avm-message-codec/src/lib.rs`, which follows the runtime at
 `0065648d622b17502bf8ec2aff7ecf1dd04ff05d`:
 
 - the manifests and the non-test sources of `avm-block`, `avm-event-capnp-codec`, `avm-event-binary-codec`,
@@ -43,7 +44,7 @@ Changes from upstream:
 | `node/libs/avm-code-registry/Cargo.toml` | 397 | `0dc6d61361ccca41a031eb507e125f6b80bbcd5abd9bf5b909ca2f6c31fea775` |
 | `node/libs/avm-code-registry/src/lib.rs` | 131483 | `dbdf30b4a16625d7e71c7517cf1906874c817ba1e1cbb43ff1163697cdb3cfee` |
 | `node/libs/avm-config/Cargo.toml` | 390 | `1776b29ca6987f3cda49542cc2e7230d9e41b272adeee9d75c4aa0e64068f09b` |
-| `node/libs/avm-config/src/lib.rs` | 45332 | `ae6ac94a41db31284846e5f40130d9105f8ad1def53814b2ab11d28767788348` |
+| `node/libs/avm-config/src/lib.rs` | 45940 | `7695bccee0c75b2860c5d2101698e4e4315eb0cf295fa185b954d7117e040735` |
 | `node/libs/avm-event-binary-codec/Cargo.toml` | 342 | `67beaae601cefccc70d503ec991cc59433d38becc01e49b89a40832fb1dc675d` |
 | `node/libs/avm-event-capnp-codec/Cargo.toml` | 479 | `754e80b5424c7bd43594daa4b6012de4d045c8a2e28db4c5a163b3addb01c5e0` |
 | `node/libs/avm-event-capnp-codec/src/lib.rs` | 70078 | `32d0980e8f7c00f3cf693a77aad5f47f9a08edca828ee5667cb63a9bcb3e7587` |
@@ -84,7 +85,7 @@ Changes from upstream:
 | `452513b76f1a35a2845559562a1cb7a16d660f1424cd05b90aa90446b86f320c` | 8591 | `node/libs/avm-code-registry/src/recovery.rs` |
 | `1629a18d0a278d3bd9867024a5ec7dfbf3716ebe816e3cef79433f7d8134a5af` | 36245 | `node/libs/avm-code-registry/src/state.rs` |
 | `e0567d855ecbf5f1d4db7425008e7f4b1848f365ca48f922312bddc233e6fec5` | 329 | `node/libs/avm-config/Cargo.toml` |
-| `ae6ac94a41db31284846e5f40130d9105f8ad1def53814b2ab11d28767788348` | 45332 | `node/libs/avm-config/src/lib.rs` |
+| `7695bccee0c75b2860c5d2101698e4e4315eb0cf295fa185b954d7117e040735` | 45940 | `node/libs/avm-config/src/lib.rs` |
 | `81e18ca6456c93e4e975a7a8ed9494d8b0107282ebea99745b5de1671223ee62` | 293 | `node/libs/avm-event-binary-codec/Cargo.toml` |
 | `6908585138c1718662d0982b5a96a9730ea6307119fdb3f6488723ef6325b0bb` | 29382 | `node/libs/avm-event-binary-codec/src/lib.rs` |
 | `693c62e75fc9057703a72f151c194432d0f23fbecebd7853541d9705477081be` | 430 | `node/libs/avm-event-capnp-codec/Cargo.toml` |
