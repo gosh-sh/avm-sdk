@@ -80,6 +80,7 @@ do instead. Each item links to the page with the details.
   local stand designates a minter only with `--avm-system-minters`; without
   that option each mint there fails with status 59 as well. Fund stand
   accounts with `fund-user`.
+
 ## Local stand compared with a network
 
 - **One-step code deploy.** The stand runs a deploy that carries code in one
