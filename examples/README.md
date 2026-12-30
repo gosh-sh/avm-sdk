@@ -91,6 +91,11 @@ This configures upgrade authorization at compile time; it takes only a public
 key. With the variable absent, the fixed source-test owner remains in use and
 will not match a new stand's randomly generated owner.
 
+To a contract in another DApp, contract A v1 and v2 attach a FUEL reserve of
+1 SHELL, 1,000,000,000 base units, to each message with a callback, and v1
+attaches 2 SHELL to a message without one. Fund the account with more than that
+for each message, under AVM 1.1 as well. With less the call fails with status 56.
+
 ### `contract-a-v2`
 
 The compatible second version of contract A. It keeps the same state schema and

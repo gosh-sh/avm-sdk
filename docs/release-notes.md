@@ -8,8 +8,8 @@
 - **Shellnet does not run the AVM 1.2 rules yet.** Contracts that
   [close themselves](self-destruct.md) need AVM 1.2, and contracts that send
   themselves a [deferred message](deferred-messages.md) need AVM 1.1 or later.
-  Neither works on Shellnet until its update to AVM 1.2. Fees in units of
-  1,000,000,000 per SHELL also begin with AVM 1.2.
+  Neither works on Shellnet until its update to AVM 1.2. Fees in whole SHELL
+  also begin with AVM 1.2.
 - Test these functions on the local stand. Pass `--avm-version 1.2` on every
   command to close a contract or to use the AVM 1.2 fee scale.
 
@@ -95,9 +95,14 @@
   same FUEL as 100,000,000,000,000 base units on 1.2. Update fee fields and
   funding amounts together. Transferred balances keep their units. See
   [FUEL and SHELL](fuel-and-fees.md#fee-units).
-- The examples `deploy-callback-repro` and `factory-child-provenance` attach a
-  FUEL reserve of 1 SHELL to each message, so the same contract works under
-  AVM 1.1 and 1.2. Fund their accounts with more than 1 SHELL for each message.
+- The examples `deploy-callback-repro`, `factory-child-provenance` and
+  `internal-event-reads` attach a FUEL reserve of 1 SHELL to each message, and
+  `contract-a-v1` and `contract-a-v2` to each message to another DApp; without a
+  callback `contract-a-v1` attaches 2 SHELL. The same contract works under
+  AVM 1.1 and 1.2. Fund their accounts with more than that for each message.
+- The checks of `bounty-escrow`, `revenue-hub` and `vesting-streams` and the
+  wallet's `shellnet-quickstart.sh` use amounts that are enough under AVM 1.1
+  and 1.2. `AVM_VERSION=1.2` runs the three checks under AVM 1.2.
 - For a new name package such as the DNS package, use `network-deploy`
   with `--no-package-owner` if it has no package owner. The DNS root
   creates the name accounts. See [deploy options](cli-reference.md#network-client).

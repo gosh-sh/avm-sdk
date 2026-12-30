@@ -49,6 +49,10 @@ bash scripts/check.sh /path/to/installed/sdk \
   "$TMPDIR/vesting-tools/binaryen-version_133/bin/wasm-opt"
 ```
 
+`AVM_VERSION=1.2` runs the check under the AVM 1.2 fees; the default is 1.1. The
+configured SHELL reserve is 1 SHELL, 1,000,000,000 base units, which is enough
+under both. A much smaller reserve buys too little FUEL under AVM 1.2.
+
 The check runs the native regression suite, 1,200 independent Python bigint
 oracle cases, 14,400 generated state transitions, both real WASM builds and
 Clippy checks, canonical identifier and no-import export checks, then the

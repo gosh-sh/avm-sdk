@@ -24,8 +24,9 @@ const SLOT_BYTES: usize = 9;
 const MAX_READS: usize = 2;
 /// One read: source DApp id, source account id, `event_class` (u64).
 const KEY_BYTES: usize = 72;
-/// The FUEL reserve of `params.read`; a message within one DApp pays none.
-const READ_FUEL_FEE_SHELLS: u128 = 1000;
+/// The FUEL reserve of `params.read`, 1 SHELL: under AVM 1.2 it buys
+/// 1,000,000 FUEL. A message within one DApp pays none.
+const READ_FUEL_FEE_SHELLS: u128 = 1_000_000_000;
 
 const SET_METHOD_ID: u64 = 0xb342_885a_33c4_005e;
 const ASK_METHOD_ID: u64 = 0xdcee_35ca_566a_be9d;

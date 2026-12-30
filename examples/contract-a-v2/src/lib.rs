@@ -21,6 +21,9 @@ const FORWARD_ARGS_BYTES: usize = 80;
 const VALUE_ECC0: u128 = 37;
 const EXTRA_CURRENCY_ID: u32 = 7;
 const EXTRA_CURRENCY_AMOUNT: u128 = 11;
+// The FUEL reserve of a message to another DApp, 1 SHELL: under AVM 1.2 it
+// buys 1,000,000 FUEL.
+const CROSS_DAPP_FUEL_FEE_SHELLS: u128 = 1_000_000_000;
 const OUTBOUND_BODY: [u8; 16] = [0x42; 16];
 const CALLBACK_BODY: [u8; 16] = [0x99; 16];
 const VERSION_MARKER: u8 = 2;
@@ -126,7 +129,11 @@ impl Contract for ContractA {
         output.outbound_intents = vec![OutboundIntent {
             input_index: 0,
             destination,
-            fuel_fee_shells: u128::from(destination.dapp_id != input.destination.dapp_id),
+            fuel_fee_shells: if destination.dapp_id != input.destination.dapp_id {
+                CROSS_DAPP_FUEL_FEE_SHELLS
+            } else {
+                0
+            },
             extra: vec![
                 CurrencyAmount { currency_id: 0, amount: VALUE_ECC0 },
                 CurrencyAmount { currency_id: EXTRA_CURRENCY_ID, amount: EXTRA_CURRENCY_AMOUNT },

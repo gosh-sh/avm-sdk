@@ -96,10 +96,38 @@ def vesting(sdk, work, case):
         assert bytes.fromhex(bound["raw_state"])[32:96] == address
 
 
-def paid_callback(sdk, work):
-    journey = Journey(sdk, work, "paid-callback", source=True)
+class WholeShellJourney(Journey):
+    """The same journey with amounts in whole SHELL, enough under AVM 1.1 and 1.2."""
+
+    def __init__(self, sdk, work, label, avm_version):
+        super().__init__(sdk, work, label, source=True)
+        self.avm_version = avm_version
+
+    def run(self, command, expected=0, **options):
+        for name in ("shells", "fuel_fee_shells"):
+            if name in options:
+                options[name] *= 1_000_000_000
+        return super().run(command, expected, avm_version=self.avm_version, **options)
+
+
+def paid_forward(sdk, work, avm_version):
+    """contract-a-v1 pays a message without a callback to another DApp."""
+    journey = WholeShellJourney(sdk, work, "paid-forward", avm_version)
     journey.run("init", dapp_id="11" * 32)
     sender = journey.deploy("contract-a-v1", funding_extra="0:100,7:40")
+    receiver = journey.deploy("contract-batch-patch")
+    origins(sender, receiver)
+    body = (bytes.fromhex(receiver.replace(":", ""))
+            + blake3.blake3(b"causal.batch.patch").digest()[:8] + bytes(8))
+    journey.call(sender, "causal.a.forward", "0x" + body.hex())
+    received = read_accounts(journey.state)[0][receiver]["data"]
+    assert int.from_bytes(received[4:12], "little") == 1, "external receiver did not get the paid forward"
+
+
+def paid_callback(sdk, work, avm_version, example):
+    journey = WholeShellJourney(sdk, work, "paid-callback", avm_version)
+    journey.run("init", dapp_id="11" * 32)
+    sender = journey.deploy(example, funding_extra="0:100,7:40")
     receiver = journey.deploy("contract-b")
     origins(sender, receiver)
     body = (bytes.fromhex(receiver.replace(":", ""))
@@ -122,7 +150,7 @@ def main():
     sdk = args.sdk.resolve()
     output = args.output.resolve()
     builder = sdk / "bin/avm-contract-build"
-    projects = ["wallet", "contract-a-v1", "contract-b"]
+    projects = ["wallet", "contract-a-v1", "contract-a-v2", "contract-b", "contract-batch-patch"]
     projects.extend(f"{example}/contracts/{contract}" for example, contracts in
                     (("revenue-hub", ("audit", "receiver", "vault")),
                      ("vesting-streams", ("receiver", "vesting"))) for contract in contracts)
@@ -141,12 +169,17 @@ def main():
     results = {}
     cases = {"revenue-vault": revenue, "revenue-receiver": revenue, "revenue-audit": revenue,
              "revenue-receiver-bind": revenue, "vesting-init": vesting, "vesting-receiver": vesting,
-             "paid-callback": paid_callback}
+             "paid-callback": (paid_callback, "1.1", "contract-a-v1"),
+             "paid-callback-1.2": (paid_callback, "1.2", "contract-a-v1"),
+             "paid-callback-v2": (paid_callback, "1.1", "contract-a-v2"),
+             "paid-callback-v2-1.2": (paid_callback, "1.2", "contract-a-v2"),
+             "paid-forward": (paid_forward, "1.1"),
+             "paid-forward-1.2": (paid_forward, "1.2")}
     for case, test in cases.items():
         try:
             with tempfile.TemporaryDirectory(prefix=f"avm-{case}-") as work:
-                if case == "paid-callback":
-                    test(sdk, Path(work))
+                if isinstance(test, tuple):
+                    test[0](sdk, Path(work), *test[1:])
                 else:
                     test(sdk, Path(work), case)
         except (AssertionError, KeyError) as error:

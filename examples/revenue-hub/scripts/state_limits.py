@@ -9,7 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
-from e2e import Stand, DAPP
+from e2e import ACCOUNT_FUNDING, DAPP, Stand
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/state-boundary/target/avm"
@@ -27,7 +27,7 @@ def deploy(stand, length, salt):
     result = stand.command("deploy", quote_address=True, **options)
     assert result.get("quoted") is True, result
     address = result["address"]
-    assert stand.command("fund-user", address=address, shells=10_000_000)["status"] == "ok"
+    assert stand.command("fund-user", address=address, shells=ACCOUNT_FUNDING)["status"] == "ok"
     deployed = stand.command("deploy", **options)
     assert deployed["status"] == "ok", deployed
     if "boundary" not in stand.selections:

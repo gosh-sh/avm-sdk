@@ -51,6 +51,6 @@ an internal caller (`1701`), a key rotation, a keyless wallet and the replay.
 To run the wallet on shellnet, run `bash examples/wallet/shellnet-quickstart.sh`
 with the same tools: it gets test SHELL from the shellnet SHELL minter,
 deploys the wallet over its published code, mints to the deployed wallet,
-sends 100 SHELL to itself with a callback and reads the balance and the
+sends 100 base units of SHELL to itself with a callback and reads the balance and the
 `wallet.callback` event back with `shellnet_read.py`. `AVM_SHELLNET_WORK` keeps its keys and outputs; see
 [Shellnet](../../docs/network.md#shellnet).

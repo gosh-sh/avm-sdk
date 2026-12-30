@@ -45,6 +45,10 @@ bash examples/revenue-hub/scripts/check.sh \
 Explicit tools can replace `--sdk` with `--builder`, `--stand` and `--profile`.
 Use writable output outside the source tree. Current guests require the ECC-only
 SDK/runtime ABI; the historical SDK 0.2.0 distribution is incompatible.
+`AVM_VERSION=1.2` runs the check under the AVM 1.2 fees; the default is 1.1. The
+vault's operating reserve is 1 SHELL, 1,000,000,000 base units, which is enough
+under both. The receivers' reserve for a receipt to the 64 KiB audit account is
+10 SHELL: 1 SHELL is too little there under AVM 1.2, and the receipt is lost.
 
 This one entry point checks native formatting/Clippy and all 81 vault/receiver/
 audit regressions, the separate compact audit's 10 differential regressions,

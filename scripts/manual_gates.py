@@ -386,6 +386,9 @@ def main():
             run("sdk-internal-event-reads", ["bash", str(sdk / "examples/internal-event-reads/reads.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "internal-event-reads")], sdk, environment=guest)
+            run("sdk-internal-event-reads-1.2", ["bash", str(sdk / "examples/internal-event-reads/reads.sh"),
+                "--builder", str(builder), "--stand", str(stand), "--profile", str(profile), "--avm-version", "1.2",
+                "--out", str(application_evidence / "internal-event-reads-1.2")], sdk, environment=guest)
             run("sdk-deferred-slices", ["bash", str(sdk / "examples/contract-deferred-slices/slices.sh"),
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / "deferred-slices")], sdk, environment=guest)
@@ -409,6 +412,8 @@ def main():
                 "--builder", str(builder), "--stand", str(stand), "--profile", str(profile),
                 "--out", str(application_evidence / name)]
             run(name + "-application-checks", command, bounty_sdk, environment=guest)
+            run(name + "-application-checks-1.2", [*command[:-1], str(application_evidence / (name + "-1.2"))],
+                bounty_sdk, environment={**guest, "AVM_VERSION": "1.2"})
             run("relocated-contract-build", [sys.executable, "-B", str(sdk / "scripts/tests/relocated_contract_build.py"),
                 "--sdk", str(consumer_sdk), "--builder", str(builder),
                 "--out", str(application_evidence / "relocated-contract-build")], sdk, environment=guest)
@@ -422,6 +427,10 @@ def main():
                 "--out", str(application_evidence / name)]
             command.extend(("--optimizer", str(optimizer)))
             run(name + "-application-checks", command, consumer_sdk, environment=guest)
+            run(name + "-journey-1.2", [sys.executable, "-B",
+                str(consumer_sdk / "examples" / name / "scripts/e2e.py"), "--sdk", str(consumer_sdk),
+                "--output", str(application_evidence / "revenue-hub-1.2.json")], consumer_sdk,
+                environment={**guest, "AVM_VERSION": "1.2"})
 
         def remaining_applications():
             run = application_runner("applications-tail", cargo_target / "tail")
@@ -433,6 +442,10 @@ def main():
             run("vesting-streams-application-checks", ["bash",
                 str(consumer_sdk / "examples/vesting-streams/scripts/check.sh"), str(consumer_sdk), str(optimizer)],
                 consumer_sdk, environment=application_environment)
+            run("vesting-streams-application-checks-1.2", ["bash",
+                str(consumer_sdk / "examples/vesting-streams/scripts/check.sh"), str(consumer_sdk), str(optimizer)],
+                consumer_sdk, environment={**application_environment, "AVM_VERSION": "1.2",
+                                           "AVM_EVIDENCE_DIR": str(application_evidence / "vesting-streams-1.2")})
             application_environment.update(AVM_TOKEN_WORK=str(application_evidence / "fungible-token"),
                                            PROVENANCE_OUT=str(application_evidence / "factory-child-provenance"), PROVENANCE_KEEP="1")
             run("wallet-application-checks", ["bash",

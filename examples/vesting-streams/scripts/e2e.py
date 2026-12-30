@@ -25,8 +25,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WALLET = ROOT.parent / "wallet"
 DAPP = "11" * 32
 BASE_TIME = 1_800_000_000
-# FUEL reserve of every wallet-to-application internal message.
-INTERNAL_FUEL = 100_000
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message, 1 SHELL for the FUEL of
+# every internal message. AVM_VERSION selects the rules: 1.1 (default) or 1.2.
+AVM_VERSION = os.environ.get("AVM_VERSION", "1.1")
+ACCOUNT_FUNDING = 100_000_000_000_000
+EXTERNAL_FUEL = 10_000_000_000
+INTERNAL_FUEL = 1_000_000_000
 # Method id of a deploy message, as on the stand's own deploy messages.
 DEPLOY_METHOD_ID = 0
 
@@ -84,7 +89,7 @@ class Stand:
         self.keys = {}
 
     def run(self, operation, **options):
-        cmd = [self.binary, operation, "--state", str(self.state), "--wasmtime-profile", self.profile]
+        cmd = [self.binary, operation, "--avm-version", AVM_VERSION, "--state", str(self.state), "--wasmtime-profile", self.profile]
         for key, value in options.items():
             cmd += ["--" + key.replace("_", "-")]
             if value is not True:
@@ -110,9 +115,9 @@ class Stand:
 
     def timestamps(self):
         self.time += 1
-        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=10000)
+        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=EXTERNAL_FUEL)
 
-    def deploy(self, contract, salt, init=None, owner_id=None, extra_currencies=None, artifacts=None, shells=10_000_000, deployer=None):
+    def deploy(self, contract, salt, init=None, owner_id=None, extra_currencies=None, artifacts=None, shells=ACCOUNT_FUNDING, deployer=None):
         """Deploys `contract` and returns its address.
 
         Without `deployer` the deploy is external: the account is the first
@@ -168,7 +173,7 @@ class Stand:
         """Deploys the keyed wallet of `identity`; its data is the owner key."""
         self.keys[identity] = key
         self.wallets[identity] = self.deploy("wallet", "wallet-" + identity, owner_id=key,
-                                             extra_currencies=extra_currencies, artifacts=WALLET / "target/avm", shells=100_000_000)
+                                             extra_currencies=extra_currencies, artifacts=WALLET / "target/avm", shells=10 * ACCOUNT_FUNDING)
         return self.wallets[identity]
 
     def call(self, address, method, body=b"", identity="developer", expected_status=0):
@@ -206,7 +211,7 @@ class Stand:
         return account
 
 def config(owner, owner_wallet, wallets, recipients):
-    b=bytearray(1976);b[:32]=bytes.fromhex(owner);b[32:96]=address_bytes(owner_wallet);b[96:112]=(10000).to_bytes(16,'little');b[112]=3
+    b=bytearray(1976);b[:32]=bytes.fromhex(owner);b[32:96]=address_bytes(owner_wallet);b[96:112]=INTERNAL_FUEL.to_bytes(16,'little');b[112]=3
     for i,(amount,cliff,end,step,revocable) in enumerate([(1000,200,500,0,1),(600,100,400,100,1),(300,200,400,0,0)]):
         o=120+i*232;b[o:o+64]=address_bytes(wallets[i]);b[o+64:o+128]=address_bytes(recipients[i][0]);b[o+128:o+192]=address_bytes(recipients[i][1]);b[o+192:o+208]=amount.to_bytes(16,'little')
         for off,value in [(208,100),(212,cliff),(216,end),(220,step)]:b[o+off:o+off+4]=value.to_bytes(4,'little')
@@ -293,7 +298,7 @@ def run(sdk,output):
                     r=stand.call(address,'stream.receiver.status',identity=receiver_owners[i][k]);b=bytes.fromhex(r['raw_state']);o=104+i*32;actual[i].append(int.from_bytes(b[o+8:o+24],'little'))
             assert actual==[[400,600],[400,200],[300,0]],actual
             late_vault = stand.deploy('vesting', 'late-funded-vesting', config(owner_key, stand.wallets[owner_role], wallets, recipients), owner_id=owner_key)
-            stand.command('fund-user', address=stand.wallets[owner_role], shells=10_000_000, extra_currencies='0:1900')
+            stand.command('fund-user', address=stand.wallets[owner_role], shells=ACCOUNT_FUNDING, extra_currencies='0:1900')
             stand.time += 1000
             late = stand.send(late_vault, 'stream.vesting.fund', value=1900, identity=owner_role)
             assert decode(late)['held'] == 1900

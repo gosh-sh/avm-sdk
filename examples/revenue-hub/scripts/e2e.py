@@ -12,6 +12,7 @@ Constructor and bind data carry the actual full peer addresses.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -23,8 +24,15 @@ ROOT = Path(__file__).resolve().parents[1]
 WALLET = ROOT.parent / "wallet"
 DAPP = "11" * 32
 BASE_TIME = 1_800_000_000
-# FUEL reserve of every wallet-to-vault internal message.
-INTERNAL_FUEL = 100_000
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message, 1 SHELL for the FUEL of
+# every internal message. AVM_VERSION selects the rules: 1.1 (default) or 1.2.
+AVM_VERSION = os.environ.get("AVM_VERSION", "1.1")
+ACCOUNT_FUNDING = 100_000_000_000_000
+EXTERNAL_FUEL = 10_000_000_000
+INTERNAL_FUEL = 1_000_000_000
+# A receipt for the 64 KiB audit account needs more than 1,000,000 FUEL.
+AUDIT_FUEL = 10_000_000_000
 # Method id of a deploy message, as on the stand's own deploy messages.
 DEPLOY_METHOD_ID = 0
 IDS = {name: int(value, 16) for name, value in
@@ -78,7 +86,7 @@ class Stand:
         self.identity = {}
 
     def command(self, operation, **options):
-        cmd = [self.binary, operation, "--state", str(self.state), "--wasmtime-profile", self.profile]
+        cmd = [self.binary, operation, "--avm-version", AVM_VERSION, "--state", str(self.state), "--wasmtime-profile", self.profile]
         for key, value in options.items():
             cmd += ["--" + key.replace("_", "-")] + ([] if value is True else [str(value)])
         proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -91,9 +99,9 @@ class Stand:
 
     def timestamps(self):
         self.time += 1
-        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=10000)
+        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=EXTERNAL_FUEL)
 
-    def deploy(self, contract, salt, init=None, owner_id=None, extra_currencies=None, shells=10_000_000, deployer=None):
+    def deploy(self, contract, salt, init=None, owner_id=None, extra_currencies=None, shells=ACCOUNT_FUNDING, deployer=None):
         """Deploys `contract` and returns its address.
 
         Without `deployer` the deploy is external: the account is the first
@@ -147,7 +155,7 @@ class Stand:
         """Deploys a keyed wallet whose data is the owner key `key` of `identity`."""
         self.identity[name] = identity
         self.wallets[name] = self.deploy("wallet", "wallet-" + name, owner_id=key,
-                                         extra_currencies=extra_currencies, shells=100_000_000)
+                                         extra_currencies=extra_currencies, shells=10 * ACCOUNT_FUNDING)
         return self.wallets[name]
 
     def rejected(self, error, address, method, body, identity, extra=""):
@@ -188,12 +196,12 @@ class Stand:
 
 
 def address_bytes(value):return bytes.fromhex(value.replace(":",""))
-def receiver_config(audit,index):return address_bytes(audit)+bytes([index])+bytes(7)+(10000).to_bytes(16,"little")
+def receiver_config(audit,index):return address_bytes(audit)+bytes([index])+bytes(7)+AUDIT_FUEL.to_bytes(16,"little")
 def vault_config(signers,receivers):
     data=bytearray(2400)
     for i,wallet in enumerate(signers):data[i*64:i*64+64]=address_bytes(wallet)
     data[192:196]=(30).to_bytes(4,"little");data[196:200]=(300).to_bytes(4,"little")
-    data[200:216]=(10000).to_bytes(16,"little");data[216]=3
+    data[200:216]=INTERNAL_FUEL.to_bytes(16,"little");data[216]=3
     for i,(receiver,weight) in enumerate(zip(receivers,[5000,3000,2000])):
         o=224+i*136;data[o:o+64]=address_bytes(signers[i]);data[o+64:o+128]=address_bytes(receiver);data[o+128:o+130]=weight.to_bytes(2,"little")
     return bytes(data)

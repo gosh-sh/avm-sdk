@@ -14,17 +14,19 @@ build="${AVM_CONTRACT_BUILD:-avm-contract-build}"
 stand="${AVM_LOCAL_STAND:-avm-local-stand}"
 profile="${AVM_WASMTIME_PROFILE:-${sdk_home}/current/profiles/wasmtime-release-profile.v1}"
 work="${AVM_EVENT_READS_WORK:-}"
+avm_version=1.1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --builder|--stand|--profile|--out)
+    --builder|--stand|--profile|--out|--avm-version)
       [[ $# -ge 2 && -n $2 ]] || { echo "missing value for $1" >&2; exit 2; }
       case "$1" in
         --builder) build="$2" ;; --stand) stand="$2" ;;
         --profile) profile="$2" ;; --out) work="$2" ;;
+        --avm-version) avm_version="$2" ;;
       esac
       shift 2 ;;
     --help)
-      echo "usage: reads.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY]"
+      echo "usage: reads.sh [--builder COMMAND] [--stand COMMAND] [--profile FILE] [--out DIRECTORY] [--avm-version 1.1|1.2]"
       exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -55,6 +57,10 @@ here="${work}/source/examples/internal-event-reads"
 echo "Internal event reads output: $work"
 artifacts="${here}/target/avm"
 logical_time=1800000000
+# In base units, enough under the fees of 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message.
+funding=100000000000000
+external_fuel=10000000000
 
 fail() {
   echo "reads failed: $*" >&2
@@ -64,13 +70,13 @@ fail() {
 run() {
   local state="$1" command="$2"
   shift 2
-  "$stand" "$command" --state "$state" --wasmtime-profile "$profile" "$@"
+  "$stand" "$command" --avm-version "$avm_version" --state "$state" --wasmtime-profile "$profile" "$@"
 }
 
 tick() {
   logical_time=$((logical_time + 10))
   timestamps=(--block-time "$logical_time" --created-at "$logical_time"
-    --expire-at "$((logical_time + 3600))" --fuel-fee-shells 10000)
+    --expire-at "$((logical_time + 3600))" --fuel-fee-shells "$external_fuel")
 }
 
 # Two-step CLI deploy: the unfunded attempt returns the address, then fund it.
@@ -83,7 +89,7 @@ cli_deploy() {
   run "$state" deploy "${args[@]}" >"${work}/funding.json" 2>/dev/null || true
   [[ "$(jq -r .error "${work}/funding.json")" == funding_required ]] || fail "deploy precondition"
   deployed="$(jq -r .address "${work}/funding.json")"
-  run "$state" fund-user --address "$deployed" --shells 10000000 >/dev/null
+  run "$state" fund-user --address "$deployed" --shells "$funding" >/dev/null
   run "$state" deploy "${args[@]}" | jq -e '.status == "ok"' >/dev/null || fail "deploy"
 }
 

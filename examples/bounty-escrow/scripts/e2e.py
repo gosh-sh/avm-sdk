@@ -5,6 +5,7 @@ Run after the official builder produces both artifact triples.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -14,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WALLET = ROOT.parent / "wallet"
 DAPP = "11" * 32
 BASE_TIME = 1_800_000_000
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for an
+# account, 10 SHELL for the FUEL of an external message, 1 SHELL for the FUEL of
+# every internal message. AVM_VERSION selects the rules: 1.1 (default) or 1.2.
+AVM_VERSION = os.environ.get("AVM_VERSION", "1.1")
+ACCOUNT_FUNDING = 100_000_000_000_000
+EXTERNAL_FUEL = 10_000_000_000
+INTERNAL_FUEL = 1_000_000_000
 # Method IDs of the escrow ABI, from the generated ids.rs.
 METHOD_IDS = {name.lower(): int(value, 16) for name, value in re.findall(
     r"pub const (\w+): u64 = 0x([0-9a-f]+);", (ROOT / "contracts/escrow/src/ids.rs").read_text())}
@@ -29,7 +37,7 @@ class Stand:
         self.selections = {}
 
     def command(self, operation, **options):
-        cmd = [self.binary, operation, "--state", str(self.state), "--wasmtime-profile", self.profile]
+        cmd = [self.binary, operation, "--avm-version", AVM_VERSION, "--state", str(self.state), "--wasmtime-profile", self.profile]
         for key, value in options.items():
             cmd += ["--" + key.replace("_", "-")] + ([] if value is True else [str(value)])
         proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -42,7 +50,7 @@ class Stand:
 
     def timestamps(self):
         self.time += 1
-        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=10000)
+        return dict(block_time=self.time, created_at=self.time, expire_at=self.time+3600, fuel_fee_shells=EXTERNAL_FUEL)
 
     def deploy(self, contract, salt, owner, init=None, extra=None):
         artifacts = (WALLET if contract == "wallet" else ROOT / "contracts" / contract) / "target/avm"
@@ -62,7 +70,7 @@ class Stand:
         if contract == "escrow":
             later = dict(options, block_time=self.time+100000, created_at=self.time+100000, expire_at=self.time+103600)
             assert self.command("deploy", quote_address=True, **later)["address"] == address
-        funding = self.command("fund-user", address=address, shells=10_000_000,
+        funding = self.command("fund-user", address=address, shells=ACCOUNT_FUNDING,
                                **({"extra_currencies": extra} if extra else {}))
         assert funding["status"] == "ok", funding
         result = self.command("deploy", **options)
@@ -97,7 +105,7 @@ class Stand:
         message carrying `extra` with a callback request. The destination's
         exact status comes from the wallet.callback event, its state from inspect."""
         args = address_bytes(address) + METHOD_IDS[method.rsplit(".", 1)[1]].to_bytes(8, "little")
-        args += (10000).to_bytes(16, "little") + bytes([1, len(extra)])
+        args += INTERNAL_FUEL.to_bytes(16, "little") + bytes([1, len(extra)])
         for currency_id, amount in extra:
             args += currency_id.to_bytes(4, "little") + amount.to_bytes(16, "little")
         args += body
@@ -150,7 +158,7 @@ def config(owner, owner_wallet, worker_wallet, refund, pay, deadline=100):
     data[308] = 3
     for i,amount in enumerate([300,400,300]):
         data[312+i*16:328+i*16] = amount.to_bytes(16,"little")
-    data[440:456] = (10000).to_bytes(16,"little")
+    data[440:456] = INTERNAL_FUEL.to_bytes(16,"little")
     return bytes(data)
 
 def run(sdk, output):

@@ -29,7 +29,12 @@ Python 3 and `jq` are required. The corresponding environment variables are
 `AVM_EVENT_READS_WORK`. Without `--out`, the script chooses a temporary output
 directory and prints its path. It builds a source copy there, leaving the SDK
 checkout or installed source bundle unchanged. Remove that output when its
-results are no longer needed.
+results are no longer needed. `--avm-version 1.2` runs the example under the
+AVM 1.2 fees; the default is 1.1.
+
+The caller attaches a FUEL reserve of 1 SHELL, 1,000,000,000 base units, to each
+`params.read`. Fund it with more than that for each message, under AVM 1.1 as
+well. With less `params.ask` fails with status 56.
 
 The assertions cover declared reads of two rings of another DApp's account,
 a ring without events, a ring that keeps only its last five events, unsorted

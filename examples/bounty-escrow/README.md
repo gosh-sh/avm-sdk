@@ -42,6 +42,9 @@ bash examples/bounty-escrow/scripts/check.sh \
 For explicit tools, replace `--sdk` with `--builder`, `--stand` and `--profile`
 paths. Use a fresh writable `--out` outside the source tree. Logs, hashes and
 temporary stand state are local working data and are not source artifacts.
+`AVM_VERSION=1.2` runs the check under the AVM 1.2 fees; the default is 1.1. The
+configured compute reserve is 1 SHELL, 1,000,000,000 base units, which is enough
+under both. A much smaller reserve buys too little FUEL under AVM 1.2.
 The selected distribution/tools must support the current ECC-only guest ABI;
 the historical SDK 0.2.0 distribution is incompatible with these guests.
 

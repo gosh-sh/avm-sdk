@@ -23,6 +23,9 @@ const VALUE_ECC0: u128 = 37;
 const EXTRA_CURRENCY_ID: u32 = 7;
 const EXTRA_CURRENCY_AMOUNT: u128 = 11;
 const BATCH_FUEL_FEE_SHELLS: u128 = 2;
+// The FUEL reserve of a message to another DApp, 1 SHELL: under AVM 1.2 it
+// buys 1,000,000 FUEL.
+const CROSS_DAPP_FUEL_FEE_SHELLS: u128 = 1_000_000_000;
 const OUTBOUND_BODY: [u8; 16] = [0x42; 16];
 const CALLBACK_BODY: [u8; 16] = [0x99; 16];
 const CODE_UPGRADE_HEADER_BYTES: usize = 72;
@@ -136,10 +139,15 @@ impl Contract for ContractA {
             destination,
             // A message to another DApp is a paid route and needs a reserve,
             // as in contract-a-v2.
-            fuel_fee_shells: if callback_method_id == 0 {
-                BATCH_FUEL_FEE_SHELLS
-            } else {
-                u128::from(destination.dapp_id != input.destination.dapp_id)
+            // contract-batch-patch, the receiver without a callback, needs twice as much.
+            fuel_fee_shells: match (
+                destination.dapp_id != input.destination.dapp_id,
+                callback_method_id,
+            ) {
+                (true, 0) => 2 * CROSS_DAPP_FUEL_FEE_SHELLS,
+                (true, _) => CROSS_DAPP_FUEL_FEE_SHELLS,
+                (false, 0) => BATCH_FUEL_FEE_SHELLS,
+                (false, _) => 0,
             },
             extra: vec![
                 CurrencyAmount { currency_id: 0, amount: VALUE_ECC0 },

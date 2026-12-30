@@ -5,7 +5,7 @@ import argparse,json,tempfile,shutil,hashlib
 from e2e import Stand,DAPP,ROOT,COMPACT
 class ProbeStand(Stand):
     def command(self,operation,**options):
-        if operation=='fund-user': options['shells']=10**12
+        if operation=='fund-user': options['shells']=10**15
         return super().command(operation,**options)
 # Deployed without --owner-id, the ledger keeps the User key, the stand's default
 # owner_id, at its owner_key_offset; only User externals reach it.
@@ -51,7 +51,7 @@ def run(sdk,out):
    publish_options=dict(wasm=str(artifacts/'contract.wasm'),acab=str(artifacts/'contract.acab'),descriptor=str(artifacts/'contract.descriptor'),package_id=old_selection['package_id'],salt_hex='1234',init_json=json.dumps('0x03'),**s.timestamps())
    pub=s.command('publish-version',**publish_options)
    if pub.get('error')=='funding_required':
-    assert s.command('fund-user',address=pub['address'],shells=10**12)['status']=='ok'
+    assert s.command('fund-user',address=pub['address'],shells=10**15)['status']=='ok'
     pub=s.command('publish-version',**publish_options)
    result['migration']={'publication_result':pub}
    assert pub['status']=='ok',pub

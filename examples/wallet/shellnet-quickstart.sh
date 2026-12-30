@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shellnet quickstart: gets test SHELL from the shellnet SHELL minter for a new
 # wallet address, deploys the wallet example there, mints to the deployed
-# wallet, sends 100 SHELL from the wallet to itself with a callback and reads
+# wallet, sends 100 base units of SHELL from the wallet to itself with a callback and reads
 # the wallet's balance and its wallet.callback event back from shellnet.
 set -euo pipefail
 
@@ -26,8 +26,13 @@ reader="${AVM_SHELLNET_READER:-https://shellnet.ackinacki.org}"
 work="${AVM_SHELLNET_WORK:-$(mktemp -d)}"
 minter=51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896
 minter="${minter}:${minter}"
-mint_amount=10000000
-second_mint_amount=1000000
+# In base units, enough under the fees of AVM 1.1 and of 1.2: 100,000 SHELL for
+# the deploy, then 10 SHELL; 10 SHELL for the FUEL of an external message and
+# 1 SHELL for the FUEL of the minter's message.
+mint_amount=100000000000000
+second_mint_amount=10000000000
+external_fuel=10000000000
+mint_fuel=1000000000
 artifacts="${example_dir}/target/avm"
 read_tool=(python3 -I "${example_dir}/shellnet_read.py")
 bm_option=()
@@ -75,16 +80,16 @@ wait_account() {
   fail "account $1 does not match $3: $(jq -c . "${work}/account.json")"
 }
 
-# Mints $2 SHELL to the address $1 with the wallet.receive method id. The
+# Mints $2 base units of SHELL to the address $1 with the wallet.receive method id. The
 # request is JSON with exact 64-bit integers, built by Python.
 mint() {
   local args
   args="$(python3 -I -c 'import json, sys
 print(json.dumps({"destination": sys.argv[1], "amount": int(sys.argv[2]),
-                  "fuel_fee_shells": 1, "method_id": int(sys.argv[3])}))' "$1" "$2" "$receive_method_id")"
+                  "fuel_fee_shells": int(sys.argv[4]), "method_id": int(sys.argv[3])}))' "$1" "$2" "$receive_method_id" "$mint_fuel")"
   "$stand" network-call "${network[@]}" "${bm_option[@]}" --wasmtime-profile "$profile" \
     --key "${work}/owner.key" --address "$minter" --acab "${example_dir}/shellnet-shell-minter.acab" \
-    --method shellnet.mint --args-json "$args" --fuel-fee-shells 100000 >"$3"
+    --method shellnet.mint --args-json "$args" --fuel-fee-shells "$external_fuel" >"$3"
   consumed "$3"
 }
 
@@ -94,7 +99,7 @@ print(json.dumps({"destination": sys.argv[1], "amount": int(sys.argv[2]),
 deploy=(network-deploy "${network[@]}" --wasmtime-profile "$profile" --key "${work}/owner.key"
   --wasm "${artifacts}/contract.wasm" --acab "${artifacts}/contract.acab"
   --descriptor "${artifacts}/contract.descriptor" --salt-hex 01 --init-json null
-  --fuel-fee-shells 100000)
+  --fuel-fee-shells "$external_fuel")
 publish=(--package-owner-key "${work}/package-owner.key")
 "$stand" "${deploy[@]}" "${publish[@]}" --quote-address >"${work}/quote.json"
 wallet="$(jq -r .address "${work}/quote.json")"
@@ -106,7 +111,7 @@ echo "wallet address ${wallet}"
 # 2. Mint test SHELL to the address. The minter takes a call signed with any key.
 mint "$wallet" "$mint_amount" "${work}/mint.json"
 wait_account "$wallet" 120 ".balances[\"2\"] == \"${mint_amount}\""
-echo "minted ${mint_amount} SHELL"
+echo "minted ${mint_amount} base units of SHELL"
 
 # 3. Deploy the wallet. By default the deploy names the wallet code that is
 #    already published on shellnet (--committed) and completes at once. Set
@@ -130,21 +135,22 @@ consumed "${work}/deploy.json"
 wait_account "$wallet" "$wait_seconds" '.state == "active"'
 [[ "$(jq -r .code_hash "${work}/account.json")" == "$(jq -r .code_hash "${work}/quote.json")" ]] ||
   fail "the wallet runs another code hash"
-echo "deployed; balance $(balance) SHELL"
+echo "deployed; balance $(balance) base units of SHELL"
 
 # 4. Mint to the deployed wallet: the minter's message calls wallet.receive,
 #    which keeps the SHELL; a failed call would return it to the minter.
 before="$(balance)"
 mint "$wallet" "$second_mint_amount" "${work}/mint-deployed.json"
 wait_account "$wallet" 120 ".balances[\"2\"] != \"${before}\""
-# The wallet pays its storage rent from the received SHELL.
+# The wallet also receives the unused FUEL reserve and pays its storage rent.
 python3 -I -c 'import sys
-before, after, amount = map(int, sys.argv[1:])
-sys.exit(0 if amount - 10000 < after - before <= amount else 1)' "$before" "$(balance)" "$second_mint_amount" ||
+before, after, amount, fuel = map(int, sys.argv[1:])
+sys.exit(0 if amount - 10000 < after - before <= amount + fuel else 1)' \
+  "$before" "$(balance)" "$second_mint_amount" "$mint_fuel" ||
   fail "wallet.receive did not keep the minted SHELL: ${before} -> $(balance)"
-echo "minted ${second_mint_amount} SHELL to the deployed wallet; balance $(balance) SHELL"
+echo "minted ${second_mint_amount} base units of SHELL to the deployed wallet; balance $(balance)"
 
-# 5. Send 100 SHELL from the wallet to itself with a callback. wallet.send args:
+# 5. Send 100 base units of SHELL from the wallet to itself with a callback. wallet.send args:
 #    destination, method id (u64 LE), message fuel_fee_shells (u128 LE),
 #    callback flag, one extra entry (u32 LE id 2, u128 LE amount 100). The
 #    cursor of the wallet's last wallet.callback event comes first, so that
@@ -158,7 +164,7 @@ args = (bytes.fromhex(dapp_id + account_id) + int(sys.argv[2]).to_bytes(8, "litt
 print("\"0x" + args.hex() + "\"")' "$wallet" "$receive_method_id")"
 "$stand" network-call "${network[@]}" "${bm_option[@]}" --wasmtime-profile "$profile" \
   --key "${work}/owner.key" --address "$wallet" --acab "${artifacts}/contract.acab" \
-  --method wallet.send --args-json "$send_args" --fuel-fee-shells 100000 >"${work}/send.json"
+  --method wallet.send --args-json "$send_args" --fuel-fee-shells "$external_fuel" >"${work}/send.json"
 consumed "${work}/send.json"
 
 # 6. Read the wallet.callback event of this send: the one event of the wallet
@@ -175,5 +181,5 @@ done
 [[ "$(jq -r '.[0].fields[] | select(.name == "status_code") | .value' "${work}/events.json")" == 0 ]] ||
   fail "the callback reports a failed delivery: $(jq -c '.[0]' "${work}/events.json")"
 "${read_tool[@]}" account "$reader" "$wallet" >"${work}/account.json"
-echo "callback status 0; balance $(balance) SHELL"
+echo "callback status 0; balance $(balance) base units of SHELL"
 echo "shellnet quickstart passed; outputs in ${work}"
