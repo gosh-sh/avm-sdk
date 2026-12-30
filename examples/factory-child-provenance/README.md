@@ -75,7 +75,8 @@ The script builds strict and permissive versions, then checks actual WASM:
 4. A same-version relay's child deploy into the factory's DApp is refused at
    the DApp boundary before init: no child and no init fee. In the relay's own
    DApp the same forged deploy fails the child's init check, creates no child,
-   and retains exactly the existing 10 SHELL init fee from prefunded target
+   and retains exactly the fixed init fee (10 base units under AVM 1.1, 10 SHELL
+   under 1.2) from prefunded target
    balance. Neither rolls back the valid relay transaction.
 5. A permissive version in the same package has the same quoted child address,
    but its relay's deploy into the factory's DApp is refused the same way and

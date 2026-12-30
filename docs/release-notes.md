@@ -89,8 +89,9 @@
 ## Other changes
 
 - The local stand uses Wasmtime 48.0.12 and the AVM 1.1 fee scale. Check
-  the network rules before funding a deploy. Under **AVM 1.2**, one SHELL
-  is 1,000,000,000 base units. A reserve of 100,000 on the stand buys the
+  the network rules before funding a deploy. Under **AVM 1.2**, one fee unit
+  is 1,000,000,000 base units, which is 1 SHELL. A reserve of 100,000 on the
+  stand buys the
   same FUEL as 100,000,000,000,000 base units on 1.2. Update fee fields and
   funding amounts together. Transferred balances keep their units. See
   [FUEL and SHELL](fuel-and-fees.md#fee-units).

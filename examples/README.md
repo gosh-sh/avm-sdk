@@ -36,7 +36,7 @@ These are developer examples, not audited financial applications. They use
 explicit application assets and require matching tools/profile; an application
 asset such as currency ID 0 is separate from fee-paying SHELL at currency ID 2.
 
-### `deploy-callback-repro` (unreleased)
+### `deploy-callback-repro`
 
 An executable parent/child regression for ordinary callbacks, successful
 internal-deploy callbacks and pre-init rejection notifications. It checks exact
