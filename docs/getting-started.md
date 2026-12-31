@@ -23,8 +23,7 @@ export PATH="${HOME}/.local/bin:${PATH}"
 ```
 
 Choose the matching immutable `RELEASE_TAG` from the SDK 0.8.0 release page.
-SDK 0.8.0 is a prerelease (0.8.0-pre.2): it installs only with its tag.
-An unqualified install command selects the latest full release, which is older.
+An unqualified install command selects the latest full release.
 
 ## Initialize The Stand
 

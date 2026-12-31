@@ -16,9 +16,7 @@ if [[ -n "${AVM_SHELLNET_NODE:-}" ]]; then
   network=(--endpoint "$AVM_SHELLNET_NODE")
 fi
 # Optional: a Block Manager for BM attribution. Without it the messages go to
-# the node unattributed. Leave it unset on shellnet for now: messages with a BM
-# token are currently queued but not executed there, a known issue under
-# investigation.
+# the node unattributed.
 bm="${AVM_SHELLNET_BM:-}"
 reader="${AVM_SHELLNET_READER:-https://shellnet.ackinacki.org}"
 # The work directory keeps the key files and every command's JSON output; a

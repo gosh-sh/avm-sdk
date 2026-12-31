@@ -27,11 +27,9 @@ do instead. Each item links to the page with the details.
   discarded before it is final.
 - **GraphQL serves AVM events only.** The Block Manager's GraphQL service
   indexes AVM events, not AVM accounts or messages.
-- **BM public endpoints are still being updated.** Send messages straight to
-  the node; `--bm-endpoint` is optional. On shellnet send without it for now:
-  messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation.
-  `--network` sends without a token unless a node requires one. See
-  [Shellnet](network.md#shellnet).
+- **No Block Manager attribution by default.** `--network` sends without a BM
+  token unless a node requires one. Add `--bm-endpoint` to attribute your
+  messages; see [Block Manager attribution](network.md#block-manager-attribution).
 - **HTTPS uses TLS 1.3 and the public web roots.** The network commands
   refuse a server that offers only TLS 1.2, a server certificate that the
   bundled Mozilla root store does not authenticate, and an IPv6 address

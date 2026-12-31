@@ -1,6 +1,46 @@
-# AVM SDK 0.8.0 (prerelease 0.8.0-pre.2)
+# AVM SDK 0.8.0
 
-## Changes since 0.8.0-pre.1
+This is the full release of the 0.8.0 line. `scripts/install.sh` without a tag
+installs the latest full release; see
+[Getting Started](getting-started.md#prerequisites).
+
+**Shellnet runs the AVM 1.2 rules since 31 December 2026, 08:30 UTC.** Contracts
+that [close themselves](self-destruct.md) and contracts that send themselves a
+[deferred message](deferred-messages.md) work there. Fees are in whole SHELL:
+one fee unit is 1,000,000,000 base units. Messages with a Block Manager token are
+executed there, so `--bm-endpoint` can attribute your messages to a Block Manager.
+
+## Coming from SDK 0.7.x
+
+1. **Start a new local stand.** The state of an earlier SDK does not open. The
+   stand starts with the AVM 1.1 rules; pass `--avm-version 1.2` on every
+   command from `init` on to test under the rules of Shellnet.
+2. **Measure and build your contracts again** as described in
+   [the next section](#action-required-measure-your-contracts-again). An integer
+   overflow now stops the call, and a rebuilt contract has another code hash.
+3. **Raise reserves, fees and account funding.** A reserve that was enough
+   before AVM 1.2 buys 1,000,000,000 times less FUEL on it. Transferred amounts
+   keep their units. See the [fee table](fuel-and-fees.md#fee-units). A contract
+   with a fixed `fuel_fee_shells` in its code needs a new version; with the old
+   value its paid messages fail with status 56, also when it is deployed already.
+4. **Handle the message status `unknown`** and exit status 3 of the network
+   commands: read the destination account before you send a new message. See
+   [when the status is `unknown`](statuses-and-errors.md#when-the-status-is-unknown).
+5. **Rebuild programs that decode blocks** with the host libraries of this SDK
+   and its Wasmtime profile. Set the AVM 1.2 fee unit and, when the network names
+   one, the owner multisig; see [host libraries](host-libraries.md) and the
+   entry on block readers below. A program that reads accounts and events from a
+   Block Manager needs no change.
+
+## Coming from 0.8.0-pre.1 or 0.8.0-pre.2
+
+- **From 0.8.0-pre.2:** `network-call`, `network-deploy` and `network-status`
+  accept `--network` and several nodes in `--endpoint`. The commands of
+  0.8.0-pre.2 refused `--network`, although its guides described it.
+- Contracts, the Wasmtime profile and the state of the local stand are those of
+  0.8.0-pre.2.
+
+New since 0.8.0-pre.1:
 
 - **Block readers:** if the network names an owner multisig, set
   `config.system.owner_multisig` to `Some((dapp_id, account_id))` before
@@ -16,19 +56,6 @@
   AVM 1.1 and 1.2. The [fee table](fuel-and-fees.md#fee-units) gives the
   base units for each version. The [network guide](network.md) explains
   how to fund a deployment and choose a reserve for a call.
-
-## This is a prerelease
-
-- `scripts/install.sh` without a tag still installs the latest full release.
-  To install this prerelease, pass its tag from the release page; see
-  [Getting Started](getting-started.md#prerequisites).
-- **Shellnet does not run the AVM 1.2 rules yet.** Contracts that
-  [close themselves](self-destruct.md) need AVM 1.2, and contracts that send
-  themselves a [deferred message](deferred-messages.md) need AVM 1.1 or later.
-  Neither works on Shellnet until its update to AVM 1.2. Fees in whole SHELL
-  also begin with AVM 1.2.
-- Test these functions on the local stand. Pass `--avm-version 1.2` on every
-  command to close a contract or to use the AVM 1.2 fee scale.
 
 ## Action required: measure your contracts again
 
@@ -60,6 +87,8 @@
 - A rebuilt contract has another code hash. A contract that names the code hash
   of another contract needs the new one. Contracts that are deployed already
   keep their code and do not change.
+- A contract that sends paid messages with a fixed `fuel_fee_shells` needs a
+  larger value on AVM 1.2; with the old one they fail with status 56.
 
 ## Closing a contract
 
@@ -105,7 +134,9 @@
 
 ## Other changes
 
-- The local stand uses Wasmtime 48.0.12 and the AVM 1.1 fee scale. Check
+- The local stand uses Wasmtime 48.0.12 and the AVM 1.1 rules with their fee
+  scale. See [AVM versions of a network](network.md#avm-versions-of-a-network)
+  for what differs on an older network. Check
   the network rules before funding a deploy. Under **AVM 1.2**, one fee unit
   is 1,000,000,000 base units, which is 1 SHELL. A reserve of 100,000 on the
   stand buys the
@@ -164,7 +195,7 @@
 - `examples/bounty-escrow/scripts/check.sh` builds the wallet that it deploys.
   Earlier it failed in a freshly unpacked SDK unless the wallet example had been
   built before.
-- The host libraries read AVM 1.0, 1.1 and 1.2 blocks. Choose the
+- The host libraries read the blocks of the networks that run now. Choose the
   [fee unit and balance rules](host-libraries.md) before taking a snapshot.
 
 ## Compatibility

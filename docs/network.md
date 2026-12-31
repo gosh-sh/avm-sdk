@@ -29,11 +29,12 @@ You need:
 
 The commands sign for the network execution configuration of your bundle and
 its Wasmtime profile. Pass `--network-id <hex>` if the network uses another
-network id.
+network id. `--network` does not choose the network id.
 
 ## AVM versions of a network
 
-The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to use the AVM 1.2 fee scale. The amounts in
+Shellnet runs the AVM 1.2 rules since 31 December 2026, 08:30 UTC.
+The local stand defaults to AVM 1.1. Pass `--avm-version 1.2` on every command for a new state file to test under the rules of shellnet. The amounts in
 the commands of these guides are in [base units](fuel-and-fees.md#fee-units)
 and are enough under AVM 1.1 and 1.2: 100,000 SHELL for the address of a deploy
 and 1 SHELL for the FUEL reserve of a message. A call that reads about 64 KiB of
@@ -259,7 +260,6 @@ On networks that require a ticket the command asks the BM for one and
 opens a session with the node. Give several BMs as `--bm-endpoint "$BM1,$BM2"`
 to try the next one if a BM cannot answer. A node can also require the BM's
 attribution token. The message itself goes to the node at `--endpoint`.
-On shellnet send without `--bm-endpoint` for now; see [Shellnet](#shellnet).
 
 ## Shellnet
 
@@ -273,11 +273,10 @@ lists the contracts deployed there. Its AVM values:
 | Account and event reads | `https://shellnet.ackinacki.org`: `GET /v2/account` and GraphQL `POST /graphql` |
 | Network id (`--network-id`) | The bundle's default, 32 bytes of `0x22`: omit the option |
 | API token (`--token-file`) | Not needed: sends, status and reads take no token |
+| AVM rules | 1.2 since 31 December 2026, 08:30 UTC |
 
-For now send without `--bm-endpoint`: messages with a BM token
-are currently queued but not executed on shellnet, a known issue under
-investigation. `--network shellnet` sends without a token unless a node
-requires one.
+`--network shellnet` sends without a token unless a node requires one. Add
+`--bm-endpoint` to attribute your messages to a Block Manager.
 
 Check which Block Managers the network accepts. Use
 `--bm-endpoint` when a node given with `--endpoint` requires an attribution
@@ -437,8 +436,8 @@ It needs the bundle's `avm-contract-build`, `avm-local-stand` and profile, as
 the [wallet example](../examples/wallet/README.md) does, plus `jq` and
 Python 3.11+. `AVM_SHELLNET_WORK` keeps the keys and every command's JSON
 output; a new directory gives new keys and a new wallet. The messages go
-straight to a node of shellnet without BM attribution. Leave `AVM_SHELLNET_BM` unset for
-now: messages with a BM token are currently queued but not executed on shellnet, a known issue under investigation. The account and event checks always read
+straight to a node of shellnet without BM attribution. Set `AVM_SHELLNET_BM` to
+the URL of a Block Manager to attribute them. The account and event checks always read
 `https://shellnet.ackinacki.org`.
 
 Set `AVM_SHELLNET_PUBLISH=1` when this exact wallet build is not published on

@@ -153,8 +153,6 @@ avm-local-stand network-status (--network <name> | --endpoint <url>[,<url>...]) 
 - `--bm-endpoint` takes one or more comma-separated Block Manager URLs and
   replaces those of the network.
   The command asks them in order for a token and, when needed, a ticket.
-  On shellnet send without it for now: messages with a BM token are currently
-  queued but not executed on shellnet, a known issue under investigation.
   The API token of `--token-file` goes only to the node. See
   [Block Manager attribution](network.md#block-manager-attribution).
 - `--key` and `--package-owner-key` name an ed25519 key file: the 32-byte

@@ -32,9 +32,6 @@ Use the tools, profile and documentation from the same bundle. These
 instructions require the matching SDK 0.8.0 Core-WASM V2 bundle; keep older
 release tools and retained state together.
 
-SDK 0.8.0 is a prerelease (0.8.0-pre.2). It installs only with its tag; without
-a tag the installer selects the latest full release.
-
 Set `RELEASE_TAG` to the matching immutable published tag before downloading:
 
 ```bash

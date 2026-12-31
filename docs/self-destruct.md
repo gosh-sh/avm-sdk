@@ -5,6 +5,8 @@ The example [vault](../examples/contract-close/src/lib.rs) keeps the owner's
 public key in its state. Only the owner can sign the external call to
 `vault.close`. Its argument is a 64-byte address encoded as a hex string with
 a `0x` prefix. Put the 32-byte DApp ID first, then the 32-byte account ID. Check the beneficiary before signing.
+On an older network such a contract deploys, but the close fails with status 44
+and the balances stay in it.
 
 ## Close from Rust
 
@@ -39,6 +41,9 @@ of the DNS system DApp are protected.
 - Success deletes the account and its event rings. A requested success
   callback has an empty result. A failed close leaves the account in place
   and ordinary failure charges apply.
+- Value that arrives after the close, also a refund or the value of a callback,
+  stays at the closed address and does not go to the beneficiary. Close only
+  when no answer or payment is outstanding.
 - Messages already accepted keep their order and expiry. Processing at the
   address stops for that block. Later deliveries follow the rules for an
   undeployed address until someone deploys there again. A new deployment

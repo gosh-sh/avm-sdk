@@ -53,8 +53,8 @@ A batch requests no callbacks, so it learns of a failed slice only from its own
 bookkeeping.
 
 A contract that mints or burns with the `system-mint`, `contract-burn` or
-`mint-burn` entrypoints cannot send a deferred message in this version. Neither can
-the `Handlers` that the contract builder generates from `avm-contract.toml`:
+`mint-burn` entrypoints, or that can close itself with `self-destruct`, cannot
+send a deferred message in this version. Neither can the `Handlers` that the contract builder generates from `avm-contract.toml`:
 implement `DeferringContract` yourself.
 
 ## What you can rely on

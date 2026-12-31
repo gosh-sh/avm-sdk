@@ -44,7 +44,8 @@ the node answered in its place. The message can have executed. The outcome's
 2. If the account shows the effect, the message executed. You are done.
 3. If the account does not show it and `expire_at` has not passed, you can
    send the same message again: repeat the command with the same `--nonce`,
-   `--created-at` and `--expire-at`. The same bytes execute at most once. The
+   `--created-at` and `--expire-at`. Without these options `created_at` is
+   `expire_at` minus 300 seconds. The same bytes execute at most once. The
    error `NonceReplay` then means that this nonce is already used, normally
    by the first send: read the account again.
 4. If `expire_at` has passed and the account still does not show the effect,

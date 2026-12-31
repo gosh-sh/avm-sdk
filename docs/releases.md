@@ -35,8 +35,9 @@ platforms, compatibility changes and known limitations.
 
 The SDK 0.8.0 bundle rebuilds the host tools from its runtime source, which has
 its own Wasmtime profile and lockfile. The guest sources are those of the
-runtime source; only the path of the example in one test differs. The host
-library sources in `host/` are cut from the same runtime source.
+runtime source; only the path of the example in one test differs.
+[`host/PROVENANCE.md`](../host/PROVENANCE.md) names the source commits of the
+host libraries.
 
 The SDK 0.7.7 bundle, like SDK 0.7.6, reuses the verified SDK 0.7.5 host
 executables, Wasmtime profile and runtime lockfile, and changes only

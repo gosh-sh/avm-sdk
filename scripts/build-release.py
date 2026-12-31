@@ -24,8 +24,8 @@ RUST_NOTICE_SHA256 = {
 # remapping and every published provenance path use them.
 PUBLIC_ROOTS = {"cargo": "/avm/cargo", "sdk": "/avm/sdk", "source": "/avm/source",
                 "target": "/avm/target", "toolchain": "/avm/toolchain"}
-BUNDLE_VERSION = "0.8.0-pre.2"
-RUNTIME_SOURCE_COMMIT = "bb759b4d0f4a3422f078e1fe89a96de660afb211"
+BUNDLE_VERSION = "0.8.0"
+RUNTIME_SOURCE_COMMIT = "6fb34e75d473ae647417127fa2d8bb545c3a2c57"
 HOST_GUEST_TREE = "f587af290d211dff2836dab1265ec4bf695bb1c8"  # SDK 0.8.0, runtime source
 BUNDLED_GUEST_TREE = "97c32374f4dcb2fcef3f0f7a36e2996504bac411"  # SDK 0.8.0
 

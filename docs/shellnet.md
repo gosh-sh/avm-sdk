@@ -1,5 +1,7 @@
 # Shellnet: Deployed Contracts
 
+Shellnet runs the [AVM 1.2 rules](network.md#avm-versions-of-a-network) since 31 December 2026, 08:30 UTC.
+
 Shellnet is the public AVM test network. This page lists what is deployed there now and the commands that were checked
 against it. The contracts are those of [gosh-sh/dex-do-2.0](https://github.com/gosh-sh/dex-do-2.0) `v1.0.0`, built with the AVM SDK 0.7.2 release bundle that they
 pin.
@@ -118,9 +120,8 @@ endpoints are:
 | AVM | `863252081c38419430f4b7d2121517f31371f448ff884b2d12d0338513b6a01a` (dapp_id = account_id) |
 | TVM | `0:1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b` |
 
-Each transfer pays a bridge fee of 1 SHELL, 1000000000 in the units of the
-amounts below. Both directions were checked on the current shellnet.
-From AVM 1.2 a transfer from TVM to AVM costs 1.3 SHELL.
+A transfer from AVM to TVM pays a bridge fee of 1 SHELL, 1000000000 in the units of
+the amounts below. A transfer from TVM to AVM costs 1.3 SHELL, 1300000000.
 
 ### From AVM to TVM
 
@@ -156,8 +157,7 @@ Any TVM wallet that can send currencies with a message body can bridge SHELL
 to AVM. It sends to the TVM endpoint `0:1b..1b` a message with:
 
 - `value` 1000000000;
-- currencies `{2: <amount plus the fee>}`, for example `{2: 1000001000}`, and
-  `{2: 1300001000}` from AVM 1.2;
+- currencies `{2: <amount plus the fee>}`, for example `{2: 1300001000}`;
 - the body of the endpoint's `sendToAvm` with the AVM recipient's `dstDapp` and
   `dstAccount`. The endpoint's ABI is
   [`examples/wallet/tvm-avm-bridge.abi.json`](../examples/wallet/tvm-avm-bridge.abi.json),
@@ -170,7 +170,7 @@ tvm-cli -j body --abi examples/wallet/tvm-avm-bridge.abi.json sendToAvm \
 ```
 
 The output's `Message` field is the body. The AVM recipient `<dapp_id>:<account_id>`
-gets the amount less the 1 SHELL fee, here 1000, also at an address without
+gets the amount less the fee, here 1000, also at an address without
 a contract.
 
 The shellnet giver `0000000000000000000000000000000000000000000000000000000000000000::1111111111111111111111111111111111111111111111111111111111111111`

@@ -28,8 +28,8 @@ depends on the rules of the block:
 
 | Rules | `fee_unit` in base units | Reserve for 1,000,000 FUEL | Account creation | One code publication unit |
 |---|---:|---:|---:|---:|
-| 1.0 and 1.1, including the local stand | 1 | 1 | 10 | 1,000 |
-| 1.2 | 1,000,000,000 | 1,000,000,000 | 10,000,000,000 | 1,000,000,000,000 |
+| 1.0 and 1.1, the default of the local stand | 1 | 1 | 10 | 1,000 |
+| 1.2, including shellnet | 1,000,000,000 | 1,000,000,000 | 10,000,000,000 | 1,000,000,000,000 |
 
 At the bundled rate, one fee unit buys 1,000,000 FUEL. The callback and
 cross-DApp fees are one fee unit each. UI name reservation costs ten units.
