@@ -1,0 +1,13 @@
+[package]
+name = "avm-scenario-check"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Read-only AVM scenario evidence checker for CI"
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Keep the tool independent when nested inside the SDK checkout.
+[workspace]
