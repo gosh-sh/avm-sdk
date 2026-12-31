@@ -26,6 +26,13 @@ resend the message to the named producer themselves. See
 [several nodes](network.md#several-nodes). `network-status --network shellnet`
 asks the nodes for the status of a message.
 
+The commands below use the installed bundle:
+
+```sh
+SDK="${AVM_SDK_HOME:-$HOME/.local/share/avm-sdk}/current"
+PROFILE="$SDK/profiles/wasmtime-release-profile.v1"
+```
+
 ## Getting SHELL
 
 Anyone can call the shellnet SHELL minter `51f87c509122d9596d67f96e05f84bfdeb506ffa7cd70426a2d9109be3409896`
@@ -81,8 +88,8 @@ Notes:
 - A key can deploy to an address once; a repeat is refused with `NonceReplay`.
 - A failed constructor leaves the account without code, and the fee is charged. Run the same deploy on the SDK local
   stand to see the constructor status.
-- The wallet's constructor deploys its Boosts and needs more than 5 x 10^9 SHELL. 10 x 10^9 works. Its salt is the
-  signer's public key.
+- The wallet's constructor deploys its Boosts, so its reserve and the funding of its address must also pay for that
+  deploy. Its salt is the signer's public key.
 
 ## Deployed contracts (each in its own DApp, dapp_id = account_id)
 
@@ -161,8 +168,8 @@ to AVM. It sends to the TVM endpoint `0:1b..1b` a message with:
 - the body of the endpoint's `sendToAvm` with the AVM recipient's `dstDapp` and
   `dstAccount`. The endpoint's ABI is
   [`examples/wallet/tvm-avm-bridge.abi.json`](../examples/wallet/tvm-avm-bridge.abi.json),
-  the ABI of the deployed endpoint (code hash
-  `55d41bcf77ef8b1ec632604658c145078475d1c0008fd2207725ea4363d10bb6`).
+  its calls are those of the deployed endpoint (code hash
+  `fc68049f7f405a1d4a7b1961b52b712b5b74eec6eb63a5398b504f2105fcf70e`).
 
 ```sh
 tvm-cli -j body --abi examples/wallet/tvm-avm-bridge.abi.json sendToAvm \
@@ -171,7 +178,10 @@ tvm-cli -j body --abi examples/wallet/tvm-avm-bridge.abi.json sendToAvm \
 
 The output's `Message` field is the body. The AVM recipient `<dapp_id>:<account_id>`
 gets the amount less the fee, here 1000, also at an address without
-a contract.
+a contract. Send only to an address without a contract or to a contract that
+accepts the method `wallet.receive` with an empty body, as the wallet example of
+this SDK does; otherwise the amount is not credited and not returned. The wallet
+of dex-do-2.0 `v1.0.0` has no such method.
 
 The shellnet giver `0000000000000000000000000000000000000000000000000000000000000000::1111111111111111111111111111111111111111111111111111111111111111`
 is such a wallet: its `sendCurrencyWithBody` takes `dest` `0:1b..1b`, `value`,
