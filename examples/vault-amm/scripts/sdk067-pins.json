@@ -1,0 +1,12 @@
+{
+  "bin/avm-contract-build": "1c3e5d43ca3bf636fa18ac29d2111950ed7fd1806ba7269599ff1ad48294cb43",
+  "bin/avm-local-stand": "a8d098ea30656de27ef86a3a8c6fe4fad8566138f9467d6cad8e9c9b7277d910",
+  "profiles/wasmtime-release-profile.v1": "624bf6badeb1559bebdc50b11cadac4c8aa7cc8636521ffa26276e0759bad4db",
+  "crates/avm-contract-sdk/src/crypto.rs": "ce617c2f3e728252d65ba6cee6f820beaf229ad7cea67180a5556a47e1e7c02e",
+  "crates/avm-contract-sdk/src/input.rs": "09109b97790b78a5788858232591660f8d04892f46736534491d206df83ffec3",
+  "crates/avm-contract-sdk/src/lib.rs": "f183ccba3609bcee65158e63cb217a172863648ad351da3e399c7ba12ae2d66d",
+  "crates/avm-contract-sdk/src/output.rs": "ab8426693e90619d042fd9491cef43c3c39d3f9204cddca265c5437f7f41be21",
+  "crates/avm-contract-sdk/src/owner_key.rs": "f125fbe14ce428b6281eca4a8bdf90a3e980e1869bb5975f829802a3780d59a7",
+  "crates/avm-contract-sdk/src/runtime.rs": "8d23c2d73c8dc39f444ca5e29885ab29ecce53ca364395e3628a8bdebcfa6a26",
+  "LICENSE.md": "7a4ad0e41d39f4d14f0cd83cdc8e542d214375aa615daa3d5aa946b9c8aea4fa"
+}
