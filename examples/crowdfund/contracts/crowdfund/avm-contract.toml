@@ -1,0 +1,244 @@
+[descriptor]
+execution_mode = "message_isolated"
+state_schema_id = "4444444444444444444444444444444444444444444444444444444444444400"
+
+[abi]
+state_root_type_id = 1
+
+# `len = 161` is the HEADER only (0 rows); real state is
+# `161 + 113 * row_count` bytes once any row exists (the row key is the
+# full 64-byte AccountAddress; ROW_BYTES is 113), so
+# this ABI type only ever matches the convenience decode on a
+# freshly-deployed (0-row) campaign. Every other call's own `raw_state`
+# must be read by its own documented byte layout (docs/SPEC.md's "State
+# layout"), not this ABI type: no ABI kind in this schema supports
+# genuinely variable-length state.
+[[abi.types]]
+id = 1
+kind = "fixed_bytes"
+name = "state"
+len = 161
+
+[[abi.types]]
+id = 2
+kind = "fixed_bytes"
+name = "init_data"
+len = 124
+
+[[abi.types]]
+id = 3
+kind = "fixed_bytes"
+name = "pledge_body"
+len = 24
+
+# Empty body: verified against the real builder that `fixed_bytes` with
+# `len = 0` is accepted (no documented ABI convention for a no-argument
+# method was found, so this was verified empirically rather than assumed).
+[[abi.types]]
+id = 4
+kind = "fixed_bytes"
+name = "release_body"
+len = 0
+
+[[abi.types]]
+id = 5
+kind = "fixed_bytes"
+name = "refund_body"
+len = 72
+
+# fund_fees's own event field (amount credited). A
+# scalar type, not fixed_bytes -- examples/revenue-hub/contracts/vault/
+# avm-contract.toml's own `kind = "u128"` type (its id=8, "amount") is
+# the precedent copied here.
+[[abi.types]]
+id = 6
+kind = "u128"
+name = "amount"
+
+[[abi.methods]]
+name = "crowdfund.deploy"
+input_type_id = 2
+
+[[abi.methods]]
+name = "crowdfund.pledge"
+input_type_id = 3
+
+[[abi.methods]]
+name = "crowdfund.release"
+input_type_id = 4
+
+[[abi.methods]]
+name = "crowdfund.refund"
+input_type_id = 5
+
+# Permissionless SHELL-only top-up, state unchanged.
+# Empty body, like release -- reuses input_type_id 4 (release_body,
+# len=0) rather than declaring a second identical empty type.
+[[abi.methods]]
+name = "crowdfund.fund_fees"
+input_type_id = 4
+
+# No "crowdfund.callback" entry: callbacks are dispatched via the
+# INTERNAL_FLAG_CALLBACK wire flag, checked before any named-method
+# lookup. This contract's own callback `method_id` is a dynamic
+# per-request `pending_id` correlation value, not a fixed hash-derived
+# selector.
+
+# fund_fees's own confirmation event, modeled on
+# examples/revenue-hub/contracts/vault/avm-contract.toml's own
+# "hub.fees_added" (its [[abi.events]] block, single "amount" field).
+[[abi.events]]
+name = "crowdfund.fees_added"
+
+[[abi.events.fields]]
+id = 1
+type_id = 6
+name = "amount"
+
+[[abi.errors]]
+status_code = 4000
+name = "invalid_args"
+message = "invalid args"
+
+[[abi.errors]]
+status_code = 4001
+name = "unauthorized"
+message = "unauthorized"
+
+[[abi.errors]]
+status_code = 4002
+name = "invalid_state"
+message = "invalid state"
+
+[[abi.errors]]
+status_code = 4003
+name = "seq_mismatch"
+message = "seq mismatch"
+
+# 4004 (bad_expiry) is unused: PLEDGE/REFUND/RELEASE are
+# internal-only and InternalMessage carries no expire_at field, so
+# there is nothing left for an expiry check to read.
+
+[[abi.errors]]
+status_code = 4005
+name = "wrong_currency"
+message = "wrong currency"
+
+[[abi.errors]]
+status_code = 4006
+name = "unsolicited_currency"
+message = "unsolicited currency"
+
+[[abi.errors]]
+status_code = 4007
+name = "pending_in_flight"
+message = "pending in flight"
+
+[[abi.errors]]
+status_code = 4008
+name = "no_pending_payout"
+message = "no pending payout"
+
+[[abi.errors]]
+status_code = 4009
+name = "below_min_pledge"
+message = "below min pledge"
+
+[[abi.errors]]
+status_code = 4010
+name = "exceeds_max_amount"
+message = "exceeds max amount"
+
+[[abi.errors]]
+status_code = 4011
+name = "pledge_window_closed"
+message = "pledge window closed"
+
+[[abi.errors]]
+status_code = 4012
+name = "too_many_pledgers"
+message = "too many pledgers"
+
+[[abi.errors]]
+status_code = 4013
+name = "invalid_min_pledge"
+message = "invalid min pledge"
+
+[[abi.errors]]
+status_code = 4014
+name = "invalid_fuel_reserve"
+message = "invalid fuel reserve"
+
+[[abi.errors]]
+status_code = 4015
+name = "invalid_goal"
+message = "invalid goal"
+
+[[abi.errors]]
+status_code = 4016
+name = "invalid_grace"
+message = "invalid grace"
+
+[[abi.errors]]
+status_code = 4017
+name = "invalid_deadline"
+message = "invalid deadline"
+
+[[abi.errors]]
+status_code = 4018
+name = "goal_unreachable"
+message = "goal unreachable"
+
+[[abi.errors]]
+status_code = 4019
+name = "currency_cannot_be_shell"
+message = "currency cannot be shell"
+
+[[abi.errors]]
+status_code = 4020
+name = "release_not_idle"
+message = "release not idle"
+
+[[abi.errors]]
+status_code = 4021
+name = "release_not_yet_open"
+message = "release not yet open"
+
+[[abi.errors]]
+status_code = 4022
+name = "release_window_closed"
+message = "release window closed"
+
+[[abi.errors]]
+status_code = 4023
+name = "goal_not_met"
+message = "goal not met"
+
+[[abi.errors]]
+status_code = 4024
+name = "refund_not_yet_open"
+message = "refund not yet open"
+
+[[abi.errors]]
+status_code = 4025
+name = "refund_blocked_grace"
+message = "refund blocked grace"
+
+# Guards a row shape (`pledged == 0` with no pending) that no transition
+# in this crate produces -- see core/src/lib.rs's comment on the check
+# and core/tests/core_tests.rs's
+# refund_rejects_a_row_with_zero_pledged_and_no_pending.
+[[abi.errors]]
+status_code = 4026
+name = "no_pledge"
+message = "no pledge"
+
+[[abi.errors]]
+status_code = 4027
+name = "row_not_found"
+message = "row not found"
+
+[[abi.errors]]
+status_code = 4028
+name = "invalid_callback"
+message = "invalid callback"
